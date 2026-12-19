@@ -299,7 +299,7 @@ func TestOCRTextLayer(t *testing.T) {
 	if pages != 2 {
 		t.Fatalf("%d Seiten", pages)
 	}
-	for _, want := range []string{"Mietvertrag", "Garage", "Vermieterin", "Handsender"} {
+	for _, want := range []string{"rental", "Garage", "landlord", "remote"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("Text %q fehlt im PDF. Erkannt: %.300s", want, text)
 		}

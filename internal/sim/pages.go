@@ -101,25 +101,25 @@ func TextPage(dpi int, title string, body []string) []byte {
 func DemoStack(dpi int) []Sheet {
 	blank := BlankPage(dpi)
 	return []Sheet{
-		{Front: TextPage(dpi, "Rechnung Nr. 2026-1047", []string{
-			"Stadtwerke Musterhausen GmbH, Hafenstraße 12, 26123 Oldenburg",
-			"Sehr geehrter Herr Beispiel, für den Abrechnungszeitraum vom 1. Januar bis zum 30. November berechnen wir Ihnen folgende Leistungen. Der Verbrauch betrug 2.430 Kilowattstunden.",
-			"Grundpreis 11 Monate: 132,00 Euro. Arbeitspreis: 801,90 Euro. Umsatzsteuer 19 Prozent: 177,44 Euro.",
-			"Rechnungsbetrag: 1.111,34 Euro. Bitte überweisen Sie den Betrag bis zum 15. Januar auf das unten genannte Konto.",
+		{Front: TextPage(dpi, "Invoice No. 2026-1047", []string{
+			"Sampletown Utilities Ltd, 12 Harbour Street, 26123 Sampletown",
+			"Dear Mr Sample, for the billing period from 1 January to 30 November we charge you for the following services. Your consumption in this period was 2,430 kilowatt hours.",
+			"Base price for 11 months: 132.00 euros. Energy price: 801.90 euros. Value added tax at 19 percent: 177.44 euros.",
+			"Invoice total: 1,111.34 euros. Please transfer the amount to the account stated below by 15 January at the latest.",
 		}), Back: blank},
-		{Front: TextPage(dpi, "Rechnung Nr. 2026-1047, Seite 2", []string{
-			"Zählernummer 48 220 917. Zählerstand alt: 18.204. Zählerstand neu: 20.634.",
-			"Ihr neuer Abschlag beträgt ab Februar 98,00 Euro im Monat. Die Abbuchung erfolgt jeweils zum Monatsersten.",
-			"Bei Fragen erreichen Sie unseren Kundendienst montags bis freitags von 8 bis 18 Uhr.",
+		{Front: TextPage(dpi, "Invoice No. 2026-1047, page 2", []string{
+			"Meter number 48 220 917. Previous reading: 18,204. Current reading: 20,634.",
+			"From February your new instalment is 98.00 euros per month. It is debited on the first day of each month.",
+			"If you have questions, our customer service is available Monday to Friday from 8 am to 6 pm.",
 		}), Back: blank},
 		{Front: blank, Back: blank},
-		{Front: TextPage(dpi, "Mietvertrag Garage", []string{
-			"Zwischen der Vermieterin Frau Erika Mustermann und dem Mieter wird folgender Vertrag über den Stellplatz Nummer 7 geschlossen.",
-			"Die Miete beträgt 65,00 Euro im Monat und ist im Voraus bis zum dritten Werktag fällig. Die Kündigungsfrist beträgt drei Monate zum Quartalsende.",
-			"Der Mieter darf den Stellplatz nur für ein zugelassenes Kraftfahrzeug nutzen. Größere Reparaturen sind dort nicht erlaubt.",
-		}), Back: TextPage(dpi, "Mietvertrag Garage, Rückseite", []string{
-			"Schlüsselübergabe: Der Mieter erhält zwei Schlüssel und einen Handsender. Bei Verlust trägt er die Kosten für den Ersatz.",
-			"Oldenburg, den 19. Dezember 2026. Unterschrift Vermieterin, Unterschrift Mieter.",
+		{Front: TextPage(dpi, "Garage rental agreement", []string{
+			"The landlord, Ms Jane Sample, and the tenant enter into the following agreement on the rental of parking space number 7.",
+			"The rent is 65.00 euros per month and is due in advance by the third working day. The notice period is three months to the end of a calendar quarter.",
+			"The tenant may use the parking space only for one registered motor vehicle. Major repairs are not permitted there.",
+		}), Back: TextPage(dpi, "Garage rental agreement, back side", []string{
+			"Handover of keys: The tenant receives two keys and one remote control. If they are lost, the tenant bears the cost of replacement.",
+			"Sampletown, 19 December 2026. Signature of the landlord, signature of the tenant.",
 		})},
 	}
 }
