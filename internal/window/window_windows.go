@@ -14,6 +14,7 @@ package window
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"runtime"
 	"strings"
 	"time"
@@ -535,9 +536,16 @@ func onMessage(msg string) {
 		return
 	}
 	if start, ok := strings.CutPrefix(name, "pick-folder:"); ok {
+		// Nur die Seite des Dienstes darf den Dialog öffnen, und der
+		// Startordner muss ein vorhandener lokaler Ordner sein. Ein
+		// Netzwerkpfad würde eine Anmeldung an einem fremden Server
+		// auslösen.
+		if !online {
+			return
+		}
+		pickStart = localDir(start)
 		// Der Dialog hat eine eigene Nachrichtenschleife. Er startet
 		// deshalb erst, wenn diese Nachricht der Seite abgearbeitet ist.
-		pickStart = start
 		procPostMessage.Call(hwnd, wmPickFolder, 0, 0)
 		return
 	}
@@ -573,6 +581,25 @@ func onMessage(msg string) {
 		procReleaseCapture.Call()
 		procPostMessage.Call(hwnd, wmNCLButtonDown, htTop, 0)
 	}
+}
+
+// localDir gibt path zurück, wenn es ein vorhandener Ordner auf einem
+// lokalen Laufwerk ist (Laufwerksbuchstabe, kein Netzwerkpfad), sonst
+// eine leere Zeichenkette.
+func localDir(path string) string {
+	if len(path) < 3 || path[1] != ':' || (path[2] != '\\' && path[2] != '/') {
+		return ""
+	}
+	if c := path[0] | 0x20; c < 'a' || c > 'z' {
+		return ""
+	}
+	if strings.Contains(path[2:], `\\\\`) || strings.Contains(path[2:], "//") {
+		return ""
+	}
+	if st, err := os.Stat(path); err != nil || !st.IsDir() {
+		return ""
+	}
+	return path
 }
 
 func abs(v int32) int32 {
