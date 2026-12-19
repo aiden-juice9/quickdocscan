@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"quickdocscan/internal/esci2"
@@ -88,7 +89,10 @@ type App struct {
 	appendTimer *time.Timer // beendet die Frist zum Nachlegen
 	appendGen   int         // zählt die Fristen, damit ein alter Timer nichts schließt
 
-	sem     chan struct{} // begrenzt die gleichzeitige Seitenverarbeitung
+	sem chan struct{} // begrenzt die gleichzeitige Seitenverarbeitung
+	// upright is the rotation of the last page whose rotation the text
+	// settled.
+	upright atomic.Int32
 	writeMu sync.Mutex
 }
 
@@ -703,12 +707,23 @@ func (a *App) process(docID, pageID string) {
 	res, err := imaging.Analyze(data, pg.Rotate, 440)
 	if err != nil {
 		a.log.Printf("Seite %s/%s: %v", docID, pageID, err)
-	} else {
-		os.WriteFile(a.store.ThumbFile(docID, pageID), res.Thumb, 0o644)
 	}
+	firstRun := !pg.Ready && pg.Version == 0
+	rotate, oriented := pg.Rotate, pg.Oriented
 	var words []pdf.Word
 	if a.ocr != nil {
-		words, err = a.ocr.Recognize(file, pg.Rotate)
+		// Only the first run on a page with ink looks for the upright
+		// rotation.
+		if firstRun && cfg.Pages.AutoRotate && res.Thumb != nil && res.Ink >= cfg.Pages.BlankInkPercent {
+			var sure bool
+			rotate, words, sure, err = ocr.Orient(a.ocr, file, pg.Rotate, int(a.upright.Load()))
+			if sure {
+				oriented = true
+				a.upright.Store(int32(rotate))
+			}
+		} else {
+			words, err = a.ocr.Recognize(file, pg.Rotate)
+		}
 		if err != nil {
 			a.log.Printf("Texterkennung %s/%s: %v", docID, pageID, err)
 			words = nil
@@ -716,6 +731,17 @@ func (a *App) process(docID, pageID string) {
 		// Auch ein leeres Ergebnis ablegen: Nach dem Drehen passen die
 		// alten Wortpositionen nicht mehr.
 		a.store.SaveWords(docID, pageID, words)
+	}
+	if res.Thumb != nil {
+		if rotate != pg.Rotate {
+			if turned, err := imaging.Turn(res.Thumb, rotate-pg.Rotate, 82); err == nil {
+				res.Thumb = turned
+			} else {
+				a.log.Printf("page %s/%s: %v", docID, pageID, err)
+				rotate = pg.Rotate
+			}
+		}
+		os.WriteFile(a.store.ThumbFile(docID, pageID), res.Thumb, 0o644)
 	}
 	letters := 0
 	for _, w := range words {
@@ -730,7 +756,10 @@ func (a *App) process(docID, pageID string) {
 		if p == nil {
 			return nil
 		}
-		firstRun := !p.Ready && p.Version == 0
+		// A rotation that changed during processing stays as it is.
+		if p.Rotate == pg.Rotate {
+			p.Rotate, p.Oriented = rotate, oriented
+		}
 		p.Ready, p.Ink, p.Words, p.Blank = true, res.Ink, len(words), blank
 		p.Version++
 		// Nur beim ersten Durchlauf entscheidet der Dienst über das
@@ -752,6 +781,13 @@ func (a *App) finalize(docID string, pages *sync.WaitGroup) {
 		return
 	}
 
+	if a.Config().Pages.AutoRotate && a.alignPages(docID) {
+		a.wait(docID).Wait()
+		if a.scanning(docID) {
+			return
+		}
+	}
+
 	ids := []string{docID}
 	if a.Config().Pages.SeparatorSheet {
 		ids = a.splitAtSeparators(docID)
@@ -762,6 +798,55 @@ func (a *App) finalize(docID string, pages *sync.WaitGroup) {
 	for _, id := range ids {
 		a.writeDoc(id)
 	}
+}
+
+// alignPages settles the rotation of the pages with ink whose text did
+// not settle it. Such a page takes the rotation of the other side of its
+// sheet if that is settled, otherwise the most frequent rotation among
+// the settled pages of the document. Without a settled page nothing
+// changes. Pages with a new rotation are queued for processing; the
+// result reports whether there are any.
+func (a *App) alignPages(docID string) bool {
+	var turned []string
+	a.store.Update(docID, func(d *Doc) error {
+		sheet := map[int]int{}
+		count := map[int]int{}
+		for _, p := range d.Pages {
+			if p.Oriented {
+				sheet[p.Sheet] = p.Rotate
+				count[p.Rotate]++
+			}
+		}
+		if len(count) == 0 {
+			return nil
+		}
+		usual := -1
+		for _, r := range []int{0, 90, 180, 270} {
+			if count[r] > 0 && (usual < 0 || count[r] > count[usual]) {
+				usual = r
+			}
+		}
+		for _, p := range d.Pages {
+			if p.Oriented || p.Blank || !p.Ready {
+				continue
+			}
+			target, ok := sheet[p.Sheet]
+			if !ok {
+				target = usual
+			}
+			p.Oriented = true
+			if p.Rotate != target {
+				p.Rotate = target
+				p.Ready = false
+				turned = append(turned, p.ID)
+			}
+		}
+		return nil
+	})
+	for _, id := range turned {
+		a.enqueue(docID, id)
+	}
+	return len(turned) > 0
 }
 
 // splitAtSeparators teilt ein Dokument an Blättern, die auf allen Seiten

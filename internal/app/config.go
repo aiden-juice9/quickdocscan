@@ -47,6 +47,9 @@ type PagesConfig struct {
 	DropBlank       bool    `toml:"drop_blank" json:"dropBlank"`
 	BlankInkPercent float64 `toml:"blank_ink_percent" json:"blankInkPercent"`
 	SeparatorSheet  bool    `toml:"separator_sheet" json:"separatorSheet"`
+	// AutoRotate turns each page to the rotation at which its text reads
+	// upright.
+	AutoRotate bool `toml:"auto_rotate" json:"autoRotate"`
 	// AppendSeconds ist der Nachlege-Modus: So lange bleibt ein Dokument
 	// nach dem Scan offen, und der nächste Scan hängt daran an. 0 ist
 	// aus, -1 heißt: offen, bis der Nutzer abschließt.
@@ -84,7 +87,7 @@ func DefaultConfig() Config {
 			DPI: 300, Color: "color", Duplex: true, JPEGQuality: 90,
 			PageWidthMM: 210, PageHeightMM: 297, Deskew: true,
 		},
-		Pages:  PagesConfig{DropBlank: true, BlankInkPercent: 0.15, SeparatorSheet: true},
+		Pages:  PagesConfig{DropBlank: true, BlankInkPercent: 0.15, SeparatorSheet: true, AutoRotate: true},
 		OCR:    OCRConfig{Enabled: true, Language: "de-DE"},
 		Device: DeviceConfig{VendorID: 0x04B8, ProductID: 0x0165, StartPackets: []string{"0101"}, StopPackets: []string{"0200"}},
 	}

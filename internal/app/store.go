@@ -23,6 +23,9 @@ type Page struct {
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
 	Rotate int    `json:"rotate"`
+	// Oriented is set once the rotation is settled: by the text on the
+	// page, by the other pages of the scan or by the user.
+	Oriented bool `json:"oriented"`
 
 	Ready bool    `json:"ready"` // Vorschau, Tintenmessung und OCR fertig
 	Ink   float64 `json:"ink"`

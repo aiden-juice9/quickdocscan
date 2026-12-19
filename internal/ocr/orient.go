@@ -37,52 +37,77 @@ const (
 	// uprightShare is the share of plain characters among all characters
 	// from which a page counts as upright without comparing rotations.
 	uprightShare = 0.7
-	// factor is how many times more plain characters another rotation
-	// needs than the base rotation to replace it.
+	// factor is how many times more plain characters the best rotation
+	// needs than every other rotation tried.
 	factor = 2
 )
 
 // Orient recognizes the text of a page and finds the rotation at which
-// it reads upright. base is the clockwise rotation the page has now. The
-// result is the rotation to use, the words at that rotation and whether
-// the text was sufficient to decide. Without a decision the rotation is
-// base.
+// it reads upright. All rotations are clockwise and multiples of 90
+// degrees. base is the rotation the page has now, first is the rotation
+// tried first.
 //
-// Orient tries base first, then base+180, and the two sideways rotations
-// only if neither of the first two is readable.
-func Orient(e Engine, path string, base int) (rotate int, words []pdf.Word, sure bool, err error) {
-	words, err = e.Recognize(path, base)
-	if err != nil {
-		return base, nil, false, err
-	}
-	best, total := Score(words)
-	if best >= minPlain && float64(best) >= uprightShare*float64(total) {
-		return base, words, true, nil
-	}
-	rotate, baseScore, baseWords := base, best, words
-	try := func(turn int) error {
-		r := (base + turn) % 360
+// The result is the rotation to use, the words at that rotation and
+// whether the text was sufficient to decide. Without a decision the
+// rotation is base.
+//
+// Orient tries first, then the opposite rotation, and the two remaining
+// rotations only if neither of the first two is readable.
+func Orient(e Engine, path string, base, first int) (rotate int, words []pdf.Word, sure bool, err error) {
+	norm := func(r int) int { return ((r % 360) + 360) % 360 }
+	base, first = norm(base), norm(first)
+	found := map[int][]pdf.Word{}
+	score := map[int]int{}
+	try := func(r int) error {
+		if _, done := found[r]; done {
+			return nil
+		}
 		w, err := e.Recognize(path, r)
 		if err != nil {
 			return err
 		}
-		if s, _ := Score(w); s > best {
-			rotate, words, best = r, w, s
+		if w == nil {
+			w = []pdf.Word{}
 		}
+		found[r] = w
+		score[r], _ = Score(w)
 		return nil
 	}
-	if err := try(180); err != nil {
-		return base, words, false, err
+	fail := func(err error) (int, []pdf.Word, bool, error) { return base, found[base], false, err }
+
+	if err := try(first); err != nil {
+		return fail(err)
 	}
-	if best < minPlain {
-		for _, turn := range []int{90, 270} {
-			if err := try(turn); err != nil {
-				return base, words, false, err
+	if _, total := Score(found[first]); score[first] >= minPlain && float64(score[first]) >= uprightShare*float64(total) {
+		return first, found[first], true, nil
+	}
+	if err := try(norm(first + 180)); err != nil {
+		return fail(err)
+	}
+	if score[first] < minPlain && score[norm(first+180)] < minPlain {
+		for _, r := range []int{norm(first + 90), norm(first + 270)} {
+			if err := try(r); err != nil {
+				return fail(err)
 			}
 		}
 	}
-	if rotate != base && (best < minPlain || best < factor*baseScore) {
-		return base, baseWords, false, nil
+	if err := try(base); err != nil {
+		return fail(err)
 	}
-	return rotate, words, best >= minPlain, nil
+
+	best, second := base, 0
+	for _, r := range []int{0, 90, 180, 270} {
+		if s, tried := score[r]; tried && s > score[best] {
+			best = r
+		}
+	}
+	for r, s := range score {
+		if r != best && s > second {
+			second = s
+		}
+	}
+	if score[best] < minPlain || score[best] < factor*second {
+		return base, found[base], false, nil
+	}
+	return best, found[best], true, nil
 }

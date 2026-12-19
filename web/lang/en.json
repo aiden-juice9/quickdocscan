@@ -89,6 +89,7 @@
   "settings.color.color": "Colour",
   "settings.color.gray": "Greyscale",
   "settings.duplex": "Scan both sides",
+  "settings.autoRotate": "Turn pages upright",
   "settings.dropBlank": "Drop blank pages",
   "settings.separator": "A blank sheet separates documents",
   "settings.showWindow": "Open the window when a scan starts",

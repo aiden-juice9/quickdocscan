@@ -96,6 +96,7 @@ func (a *App) Rotate(docID, pageID string, clockwise bool) error {
 		} else {
 			p.Rotate = (p.Rotate + 270) % 360
 		}
+		p.Oriented = true
 		p.Ready = false
 		return nil
 	})

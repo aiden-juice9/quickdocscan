@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"quickdocscan/internal/esci2"
+	"quickdocscan/internal/imaging"
 	"quickdocscan/internal/sim"
 )
 
@@ -415,5 +416,91 @@ func TestNoAppendByDefault(t *testing.T) {
 	e.dev.Press("start")
 	if docs := e.settled(2); len(docs) != 2 {
 		t.Fatalf("%d Dokumente statt 2", len(docs))
+	}
+}
+
+// upsideDown returns the sheets turned by 180 degrees.
+func upsideDown(t *testing.T, sheets ...sim.Sheet) []sim.Sheet {
+	t.Helper()
+	turn := func(page []byte) []byte {
+		if page == nil {
+			return nil
+		}
+		out, err := imaging.Turn(page, 180, 90)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	var out []sim.Sheet
+	for _, s := range sheets {
+		out = append(out, sim.Sheet{Front: turn(s.Front), Back: turn(s.Back)})
+	}
+	return out
+}
+
+// A stack that went in upside down comes out upright. Pages with too
+// little text to decide follow the other side of their sheet or the rest
+// of the document.
+func TestAutoRotate(t *testing.T) {
+	e := start(t, true)
+	if e.a.ocr == nil {
+		t.Skip("no text recognition on this system")
+	}
+	cfg := e.a.Config()
+	cfg.Pages.SeparatorSheet = false
+	if err := e.a.SetConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	demo := sim.DemoStack(150)
+	short := sim.TextPage(150, "Enclosure", nil)
+	e.dev.Load(upsideDown(t,
+		demo[0], // text, blank back
+		demo[3], // text on both sides
+		sim.Sheet{Front: short, Back: demo[3].Back},       // short text, text on the back
+		sim.Sheet{Front: short, Back: sim.BlankPage(150)}, // short text, blank back
+	)...)
+	e.dev.Press("start")
+	docs := e.settled(1)
+	if len(docs[0].Pages) != 8 {
+		t.Fatalf("%d pages, want 8", len(docs[0].Pages))
+	}
+	for i, p := range docs[0].Pages {
+		if p.Blank {
+			continue
+		}
+		if p.Rotate != 180 || !p.Oriented {
+			t.Errorf("page %d (sheet %d, back %v): rotate %d, oriented %v, want 180 and oriented", i+1, p.Sheet, p.Back, p.Rotate, p.Oriented)
+		}
+	}
+	text, pages := pdfText(t, docs[0].Path)
+	if pages != 6 {
+		t.Errorf("%d pages in the PDF, want 6", pages)
+	}
+	for _, want := range []string{"Invoice", "rental", "landlord", "Enclosure"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("text %q is missing in the PDF. Recognized: %.300s", want, text)
+		}
+	}
+}
+
+// Without the setting the pages keep the rotation of the scan.
+func TestNoAutoRotate(t *testing.T) {
+	e := start(t, true)
+	if e.a.ocr == nil {
+		t.Skip("no text recognition on this system")
+	}
+	cfg := e.a.Config()
+	cfg.Pages.AutoRotate = false
+	if err := e.a.SetConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	e.dev.Load(upsideDown(t, sim.DemoStack(150)[3])...)
+	e.dev.Press("start")
+	docs := e.settled(1)
+	for i, p := range docs[0].Pages {
+		if p.Rotate != 0 || p.Oriented {
+			t.Errorf("page %d: rotate %d, oriented %v, want 0 and not oriented", i+1, p.Rotate, p.Oriented)
+		}
 	}
 }

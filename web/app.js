@@ -499,6 +499,7 @@ function renderConfig() {
   $("cfg-dpi").value = String(c.scan.dpi);
   $("cfg-color").value = c.scan.color;
   $("cfg-duplex").checked = c.scan.duplex;
+  $("cfg-rotate").checked = c.pages.autoRotate;
   $("cfg-blank").checked = c.pages.dropBlank;
   $("cfg-separator").checked = c.pages.separatorSheet;
   $("cfg-window").checked = c.showWindowOnScan;
@@ -515,6 +516,7 @@ function saveConfig() {
       duplex: $("cfg-duplex").checked,
     },
     pages: {
+      autoRotate: $("cfg-rotate").checked,
       dropBlank: $("cfg-blank").checked,
       separatorSheet: $("cfg-separator").checked,
       appendSeconds: Number($("cfg-append").value),
@@ -589,7 +591,7 @@ $("btn-settings").onclick = () => {
   setDrawer(d.hidden || d.classList.contains("closing"));
 };
 $("drawer-close").onclick = () => setDrawer(false);
-for (const id of ["cfg-target", "cfg-dpi", "cfg-color", "cfg-append", "cfg-duplex", "cfg-blank", "cfg-separator", "cfg-window", "cfg-language"]) {
+for (const id of ["cfg-target", "cfg-dpi", "cfg-color", "cfg-append", "cfg-duplex", "cfg-rotate", "cfg-blank", "cfg-separator", "cfg-window", "cfg-language"]) {
   $(id).addEventListener("change", saveConfig);
 }
 $("sim-load").onclick = () => post("/api/sim/load");

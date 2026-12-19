@@ -89,6 +89,7 @@
   "settings.color.color": "Farbe",
   "settings.color.gray": "Graustufen",
   "settings.duplex": "Beide Seiten scannen",
+  "settings.autoRotate": "Seiten automatisch drehen",
   "settings.dropBlank": "Leere Seiten aussortieren",
   "settings.separator": "Leeres Blatt trennt Dokumente",
   "settings.showWindow": "Fenster öffnen, wenn ein Scan beginnt",

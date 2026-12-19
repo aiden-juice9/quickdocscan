@@ -188,6 +188,7 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 			Pages *struct {
 				DropBlank      *bool `json:"dropBlank"`
 				SeparatorSheet *bool `json:"separatorSheet"`
+				AutoRotate     *bool `json:"autoRotate"`
 				AppendSeconds  *int  `json:"appendSeconds"`
 			} `json:"pages"`
 		}
@@ -223,6 +224,9 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 			}
 			if in.Pages.SeparatorSheet != nil {
 				cfg.Pages.SeparatorSheet = *in.Pages.SeparatorSheet
+			}
+			if in.Pages.AutoRotate != nil {
+				cfg.Pages.AutoRotate = *in.Pages.AutoRotate
 			}
 			if in.Pages.AppendSeconds != nil {
 				cfg.Pages.AppendSeconds = *in.Pages.AppendSeconds

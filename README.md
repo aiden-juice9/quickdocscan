@@ -32,6 +32,7 @@ Measured on the real device (one double-sided A4 sheet, 300 dpi, colour): both p
 - **Blank pages are dropped.** Empty back sides are detected and sorted out. You can bring any of them back with one click.
 - **Document separation that works.** Split a stack at any page in the preview, or let a separator sheet do it.
 - **Forgot a page?** In append mode a document stays open after the scan. Press the green button again and the new pages go into the same PDF. The red button finishes it.
+- **Pages the right way up.** A page that went in upside down or sideways is turned so that its text reads upright.
 - **Live preview.** Pages appear while the stack is still running. Rotate, remove, split and rename before or after saving.
 - **Its own window.** A frameless WebView2 window, plus an icon in the notification area. No browser tab.
 - **A real folder picker** for the target folder, which can be a synced cloud folder.
@@ -116,6 +117,7 @@ jpeg_quality = 90
 
 [pages]
 drop_blank = true
+auto_rotate = true     # turn each page so that its text reads upright
 separator_sheet = false
 append_seconds = 0   # keep a document open for more pages: seconds, or -1 until finished
 ```
