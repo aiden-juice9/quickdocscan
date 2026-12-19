@@ -5,15 +5,19 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"quickdocscan/internal/i18n"
 )
 
 type Config struct {
 	TargetDir        string `toml:"target_dir" json:"targetDir"`
 	NamePattern      string `toml:"name_pattern" json:"namePattern"`
 	Listen           string `toml:"listen" json:"listen"`
+	Language         string `toml:"language" json:"language"` // "auto" or the code of a file in web/lang
 	ShowWindowOnScan bool   `toml:"show_window_on_scan" json:"showWindowOnScan"`
 	KeepDays         int    `toml:"keep_days" json:"keepDays"`
 	// KeepWindowLoaded lädt das Fenster beim Start des Dienstes
@@ -71,6 +75,7 @@ func DefaultConfig() Config {
 		TargetDir:        target,
 		NamePattern:      "img{DD}{MM}{YYYY}_{NNNN}",
 		Listen:           "127.0.0.1:47410",
+		Language:         i18n.Auto,
 		ShowWindowOnScan: true,
 		KeepWindowLoaded: true,
 		TrayIcon:         true,
@@ -142,15 +147,25 @@ func SaveConfig(path string, cfg Config) error {
 func (c Config) Validate() error {
 	switch {
 	case c.Scan.DPI < 75 || c.Scan.DPI > 600:
-		return fmt.Errorf("Einstellungen: dpi %d liegt außerhalb von 75 bis 600", c.Scan.DPI)
+		return i18n.E("error.config.dpi", "dpi", c.Scan.DPI)
 	case c.Scan.Color != "color" && c.Scan.Color != "gray":
-		return fmt.Errorf("Einstellungen: color muss color oder gray sein, nicht %q", c.Scan.Color)
+		return i18n.E("error.config.color", "value", strconv.Quote(c.Scan.Color))
 	case c.Scan.BackRotate%90 != 0:
-		return fmt.Errorf("Einstellungen: back_rotate muss 0, 90, 180 oder 270 sein")
+		return i18n.E("error.config.backRotate")
 	case c.Pages.AppendSeconds < -1 || c.Pages.AppendSeconds > 3600:
-		return fmt.Errorf("Einstellungen: append_seconds muss zwischen -1 und 3600 liegen")
+		return i18n.E("error.config.append")
 	}
+	// Language is not checked here. i18n.Bundle.Resolve treats an unknown
+	// value like "auto".
 	return CheckTargetDir(c.TargetDir)
+}
+
+// CheckLanguage accepts "auto" and the codes of the available languages.
+func CheckLanguage(value string) error {
+	if value != i18n.Auto && !i18n.Default().Has(value) {
+		return i18n.E("error.config.language", "value", strconv.Quote(value))
+	}
+	return nil
 }
 
 // CheckTargetDir lässt nur absolute Ordner auf einem lokalen Laufwerk zu.
@@ -160,16 +175,16 @@ func (c Config) Validate() error {
 func CheckTargetDir(dir string) error {
 	switch {
 	case dir == "":
-		return fmt.Errorf("Einstellungen: target_dir fehlt")
+		return i18n.E("error.target.missing")
 	case strings.HasPrefix(dir, `\\`) || strings.HasPrefix(dir, "//"):
-		return fmt.Errorf("Einstellungen: Netzwerkpfade sind als Zielordner nicht erlaubt")
+		return i18n.E("error.target.network")
 	case strings.Contains(dir, "://"):
-		return fmt.Errorf("Einstellungen: Der Zielordner muss ein Ordner sein, keine Adresse")
+		return i18n.E("error.target.url")
 	case !filepath.IsAbs(dir):
-		return fmt.Errorf("Einstellungen: Der Zielordner muss ein vollständiger Pfad sein, zum Beispiel D:\\Scans")
+		return i18n.E("error.target.relative")
 	}
 	if st, err := os.Stat(dir); err == nil && !st.IsDir() {
-		return fmt.Errorf("Einstellungen: %s ist eine Datei, kein Ordner", dir)
+		return i18n.E("error.target.file", "path", dir)
 	}
 	return nil
 }

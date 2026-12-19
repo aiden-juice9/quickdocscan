@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"quickdocscan/internal/esci2"
+	"quickdocscan/internal/i18n"
 	"quickdocscan/internal/imaging"
 	"quickdocscan/internal/ocr"
 	"quickdocscan/internal/pdf"
@@ -41,12 +42,15 @@ type DeviceState struct {
 	AppendUntil time.Time `json:"appendUntil"`
 }
 
-// Notice ist eine Meldung an den Nutzer.
+// Notice is a message to the user. App.Notice fills Text in the language
+// that is effective at the time of the call.
 type Notice struct {
 	Seq   int       `json:"seq"`
 	Level string    `json:"level"` // info, error
 	Text  string    `json:"text"`
 	Time  time.Time `json:"time"`
+
+	msg i18n.Msg
 }
 
 // Opener stellt die Verbindung zum Gerät her.
@@ -55,6 +59,7 @@ type Opener func(cfg DeviceConfig) (esci2.Transport, error)
 type App struct {
 	dirs  Dirs
 	log   *log.Logger
+	texts *i18n.Bundle
 	store *Store
 	hub   *Hub
 	ocr   ocr.Engine
@@ -90,6 +95,7 @@ type App struct {
 func New(dirs Dirs, cfg Config, logger *log.Logger, open Opener, simulator *sim.Device) (*App, error) {
 	a := &App{
 		dirs: dirs, cfg: cfg, log: logger, open: open, sim: simulator,
+		texts:   i18n.Default(),
 		hub:     NewHub(),
 		waits:   map[string]*sync.WaitGroup{},
 		taken:   map[string]bool{},
@@ -135,7 +141,7 @@ func (a *App) SetConfig(cfg Config) error {
 		return err
 	}
 	if err := os.MkdirAll(cfg.TargetDir, 0o755); err != nil {
-		return fmt.Errorf("Zielordner %s: %w", cfg.TargetDir, err)
+		return i18n.E("error.target.create", "dir", cfg.TargetDir, "error", err)
 	}
 	a.mu.Lock()
 	// Diese Werte ändert die Oberfläche nicht.
@@ -161,8 +167,12 @@ func (a *App) Device() DeviceState {
 
 func (a *App) Notice() Notice {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.notice
+	n := a.notice
+	a.mu.Unlock()
+	if n.Seq > 0 {
+		n.Text = a.texts.Text(a.Lang(), n.msg)
+	}
+	return n
 }
 
 func (a *App) setDevice(fn func(d *DeviceState)) {
@@ -172,11 +182,12 @@ func (a *App) setDevice(fn func(d *DeviceState)) {
 	a.hub.Notify()
 }
 
-func (a *App) notify(level, format string, args ...any) {
-	text := fmt.Sprintf(format, args...)
-	a.log.Printf("%s: %s", level, text)
+// notify stores m as the current notice and writes it to the log in
+// i18n.LogLang.
+func (a *App) notify(level string, m i18n.Msg) {
+	a.log.Printf("%s: %s", level, a.texts.Text(i18n.LogLang, m))
 	a.mu.Lock()
-	a.notice = Notice{Seq: a.notice.Seq + 1, Level: level, Text: text, Time: time.Now()}
+	a.notice = Notice{Seq: a.notice.Seq + 1, Level: level, msg: m, Time: time.Now()}
 	a.mu.Unlock()
 	a.hub.Notify()
 }
@@ -391,7 +402,7 @@ func (a *App) classify(pkt []byte) string {
 // RequestScan startet einen Scan aus der Oberfläche.
 func (a *App) RequestScan() error {
 	if a.Device().State != "idle" {
-		return errors.New("Der Scanner ist gerade nicht bereit")
+		return i18n.E("error.scanner.busy")
 	}
 	select {
 	case a.scanReq <- struct{}{}:
@@ -512,7 +523,7 @@ func (c ScanConfig) Params() esci2.Params {
 func (a *App) runScan(ctx context.Context, sc *esci2.Scanner, info esci2.Info, caps esci2.Caps, events <-chan []byte, source string) error {
 	began := time.Now()
 	if err := lockRetry(ctx, sc); err != nil {
-		a.notify("error", "Der Scanner antwortet nicht.")
+		a.notify("error", i18n.M("notice.scanner.silent"))
 		return err
 	}
 	st, err := sc.Status()
@@ -521,9 +532,9 @@ func (a *App) runScan(ctx context.Context, sc *esci2.Scanner, info esci2.Info, c
 	}
 	if st.Err != nil {
 		if st.Err.IsPaperEmpty() {
-			a.notify("info", "Kein Papier im Einzug.")
+			a.notify("info", i18n.M("notice.paper.empty"))
 		} else {
-			a.notify("error", "%s", st.Err.Error())
+			a.notify("error", deviceMsg(st.Err))
 		}
 		return sc.Unlock()
 	}
@@ -552,7 +563,7 @@ func (a *App) runScan(ctx context.Context, sc *esci2.Scanner, info esci2.Info, c
 	} else {
 		nd, err := a.store.NewDoc(params.DPI, StateScanning)
 		if err != nil {
-			a.notify("error", "Spool-Ordner nicht beschreibbar: %v", err)
+			a.notify("error", i18n.M("notice.spool", "error", err))
 			return sc.Unlock()
 		}
 		docID = nd.ID
@@ -624,12 +635,12 @@ func (a *App) runScan(ctx context.Context, sc *esci2.Scanner, info esci2.Info, c
 	var devErr *esci2.DeviceError
 	switch {
 	case errors.As(scanErr, &devErr):
-		a.notify("error", "%s. Die Seiten bis dahin sind gesichert.", devErr.Error())
+		a.notify("error", i18n.M("notice.scan.device", "error", deviceMsg(devErr)))
 		scanErr = nil
 	case scanErr != nil:
-		a.notify("error", "Scan abgebrochen: %v", scanErr)
+		a.notify("error", i18n.M("notice.scan.aborted", "error", scanErr))
 	case outcome == esci2.Cancelled:
-		a.notify("info", "Scan gestoppt. Die Seiten bis dahin sind gesichert.")
+		a.notify("info", i18n.M("notice.scan.stopped"))
 	}
 	a.store.Update(doc.ID, func(d *Doc) error { d.State = StateProcessing; return nil })
 	a.mu.Lock()
@@ -810,8 +821,11 @@ func (a *App) writeDoc(docID string) {
 		return
 	}
 	fail := func(err error) {
-		a.notify("error", "PDF nicht geschrieben: %v", err)
-		a.store.Update(docID, func(d *Doc) error { d.State, d.Error = StateError, err.Error(); return nil })
+		a.notify("error", i18n.M("notice.pdf.failed", "error", err))
+		a.store.Update(docID, func(d *Doc) error {
+			d.State, d.Error, d.ErrMsg = StateError, err.Error(), a.texts.Stored(err)
+			return nil
+		})
 	}
 
 	var pages []pdf.Page
@@ -883,7 +897,7 @@ func (a *App) writeDoc(docID string) {
 	}
 	if renameErr != nil {
 		os.Remove(tmp)
-		fail(fmt.Errorf("%s ist in einem anderen Programm geöffnet. Dort schließen und „Erneut speichern“ wählen", filepath.Base(path)))
+		fail(i18n.E("error.pdf.locked", "file", filepath.Base(path)))
 		return
 	}
 	a.store.Update(docID, func(d *Doc) error {

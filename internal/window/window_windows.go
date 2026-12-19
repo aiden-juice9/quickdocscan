@@ -14,6 +14,7 @@ package window
 import (
 	"encoding/json"
 	"errors"
+	"html"
 	"os"
 	"runtime"
 	"strings"
@@ -47,6 +48,28 @@ type Options struct {
 	// oder ein fremdes Programm, ersetzt es die Seite durch einen
 	// Hinweis. So schickt es sein Zugriffs-Cookie an niemanden sonst.
 	Alive func() (answered, genuine bool)
+	// Texts returns the texts the window shows outside the page. It is
+	// called each time such a text is needed.
+	Texts func() Texts
+}
+
+// Texts are the texts outside the page: the notice shown without a
+// connection to the service, and the folder dialog.
+type Texts struct {
+	Lang         string // language code for <html lang>
+	OfflineTitle string
+	OfflineText  string
+	OfflineClose string
+	FolderTitle  string // title of the folder dialog
+	FolderOK     string // button of the folder dialog
+}
+
+// texts returns the current texts, or empty ones if Options.Texts is nil.
+func texts() Texts {
+	if textsFn == nil {
+		return Texts{}
+	}
+	return textsFn()
 }
 
 var (
@@ -177,6 +200,7 @@ var (
 	pickStart  string // Ordner, in dem der Ordnerdialog beginnt
 	online     = true
 	background uint32
+	textsFn    func() Texts
 	lastDown   time.Time
 	lastPos    point
 )
@@ -248,7 +272,7 @@ func Open(url, dataDir string, o Options) error {
 	}
 
 	runtime.LockOSThread()
-	keepLoaded, pageURL, background = o.KeepLoaded, url, o.Background
+	keepLoaded, pageURL, background, textsFn = o.KeepLoaded, url, o.Background, o.Texts
 	procSetDpiAwareness.Call(^uintptr(3)) // PER_MONITOR_AWARE_V2
 
 	instance, _, _ := procGetModuleHandle.Call(0)
@@ -412,7 +436,8 @@ func wndProc(h, msg, wparam, lparam uintptr) uintptr {
 		setOnline(wparam != 0)
 		return 0
 	case wmPickFolder:
-		if path, ok := pickFolder(h, pickStart); ok && browser != nil {
+		t := texts()
+		if path, ok := pickFolder(h, pickStart, t.FolderTitle, t.FolderOK); ok && browser != nil {
 			quoted, _ := json.Marshal(path)
 			browser.Eval("window.__folderPicked&&window.__folderPicked(" + string(quoted) + ")")
 		}
@@ -454,14 +479,15 @@ func setOnline(now bool) {
 		browser.Navigate(pageURL)
 		return
 	}
-	browser.NavigateToString(offlinePage(background))
+	browser.NavigateToString(offlinePage(background, texts()))
 }
 
-// offlinePage ist eine Seite ohne Verbindung zum Dienst. Sie lässt sich
-// verschieben und schließen.
-func offlinePage(bg uint32) string {
+// offlinePage returns the page shown without a connection to the service.
+// It can be dragged and closed. The texts in t are HTML-escaped.
+func offlinePage(bg uint32, t Texts) string {
 	color := "#" + strings.ToUpper(hex6(bg))
-	return `<!doctype html><html lang="de"><meta charset="utf-8"><title>Quick Document Scan</title>
+	esc := html.EscapeString
+	return `<!doctype html><html lang="` + esc(t.Lang) + `"><meta charset="utf-8"><title>` + title + `</title>
 <style>
 html,body{height:100%;margin:0}
 body{background:` + color + `;color:#e8ecf6;font:15px/1.5 "Segoe UI",system-ui,sans-serif;display:grid;place-items:center;user-select:none}
@@ -470,9 +496,9 @@ h1{font-size:20px;margin:0 0 8px}
 p{margin:0 0 20px}
 button{font:inherit;padding:8px 18px;border:1px solid currentColor;border-radius:6px;background:none;color:inherit;cursor:pointer}
 </style>
-<body><main><h1>Der Dienst läuft nicht</h1>
-<p>Die Verbindung zum Scan-Dienst ist weg. Sobald er wieder läuft, erscheint hier die Oberfläche.</p>
-<button id="x">Fenster schließen</button></main>
+<body><main><h1>` + esc(t.OfflineTitle) + `</h1>
+<p>` + esc(t.OfflineText) + `</p>
+<button id="x">` + esc(t.OfflineClose) + `</button></main>
 <script>
 document.getElementById("x").onclick = () => window.winAction("quit");
 document.addEventListener("mousedown", (e) => { if (e.button === 0 && !e.target.closest("button")) window.winAction("drag"); });

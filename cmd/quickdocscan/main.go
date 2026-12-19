@@ -26,10 +26,12 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"quickdocscan/internal/app"
 	"quickdocscan/internal/esci2"
+	"quickdocscan/internal/i18n"
 	"quickdocscan/internal/sim"
 	"quickdocscan/internal/tray"
 	"quickdocscan/internal/window"
@@ -207,20 +209,24 @@ func runDaemon(o options) error {
 			err := tray.Run(ctx, tray.Options{
 				Tip:     "Quick Document Scan",
 				OnClick: a.ShowWindow,
-				Items: []tray.Item{
-					{Label: "Öffnen", Default: true, Do: a.ShowWindow},
-					{Label: "Scannen", Do: func() {
-						if err := a.RequestScan(); err != nil {
-							logger.Printf("Scan über das Symbol: %v", err)
-						}
-					}},
-					{Label: "Scan-Ordner öffnen", Do: func() {
-						if err := openPath(a.Config().TargetDir, false); err != nil {
-							logger.Printf("Scan-Ordner: %v", err)
-						}
-					}},
-					{Separator: true},
-					{Label: "Beenden", Do: stop},
+				// Called on every right click. The labels are in the
+				// language that is effective at that moment.
+				Items: func() []tray.Item {
+					return []tray.Item{
+						{Label: a.T("tray.open"), Default: true, Do: a.ShowWindow},
+						{Label: a.T("tray.scan"), Do: func() {
+							if err := a.RequestScan(); err != nil {
+								logger.Printf("Scan über das Symbol: %v", err)
+							}
+						}},
+						{Label: a.T("tray.folder"), Do: func() {
+							if err := openPath(a.Config().TargetDir, false); err != nil {
+								logger.Printf("Scan-Ordner: %v", err)
+							}
+						}},
+						{Separator: true},
+						{Label: a.T("tray.quit"), Do: stop},
+					}
 				},
 			})
 			if err != nil {
@@ -282,9 +288,33 @@ func rotate(path string) {
 	}
 }
 
-// check fragt den Port ab. answered heißt: Dort lauscht etwas. genuine
-// heißt: Es ist der eigene Dienst, denn nur er kennt das Token und kann
-// die Zufallszahl damit unterschreiben.
+// uiLang is the effective language as the service reported it with its
+// last ping answer. The window process reads the language from here.
+var uiLang atomic.Value // string
+
+// windowTexts returns the texts the window shows outside the page, in the
+// language of uiLang. Without a known language they are in i18n.Source.
+func windowTexts() window.Texts {
+	b := i18n.Default()
+	lang, _ := uiLang.Load().(string)
+	if !b.Has(lang) {
+		lang = i18n.Source
+	}
+	return window.Texts{
+		Lang:         lang,
+		OfflineTitle: b.T(lang, "offline.title"),
+		OfflineText:  b.T(lang, "offline.text"),
+		OfflineClose: b.T(lang, "offline.close"),
+		FolderTitle:  b.T(lang, "folder.title"),
+		FolderOK:     b.T(lang, "folder.ok"),
+	}
+}
+
+// check sends a ping to the port. answered: something listens there.
+// genuine: the answer is the HMAC of the nonce under the token, which
+// only the own service can compute. A genuine answer also carries the
+// effective language in the Content-Language header; check stores it in
+// uiLang.
 func check(addr, token string) (answered, genuine bool) {
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
@@ -299,7 +329,11 @@ func check(addr, token string) (answered, genuine bool) {
 	defer res.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 128))
 	want := app.PingProof(token, nonce)
-	return true, res.StatusCode == http.StatusOK && hmac.Equal(body, []byte(want))
+	genuine = res.StatusCode == http.StatusOK && hmac.Equal(body, []byte(want))
+	if lang := res.Header.Get("Content-Language"); genuine && lang != "" {
+		uiLang.Store(lang)
+	}
+	return true, genuine
 }
 
 // windowBackground ist die Farbe des Fensters, bevor die Seite gezeichnet
@@ -350,6 +384,7 @@ func runUI(o options) error {
 		KeepLoaded: cfg.KeepWindowLoaded,
 		Background: windowBackground,
 		Alive:      func() (bool, bool) { return check(cfg.Listen, token) },
+		Texts:      windowTexts,
 	})
 	if err != nil && !o.hidden {
 		// Ohne WebView2 tut es der Standardbrowser.

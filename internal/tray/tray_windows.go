@@ -24,7 +24,9 @@ type Item struct {
 type Options struct {
 	Tip     string // Text beim Überfahren
 	OnClick func() // Linksklick
-	Items   []Item // Rechtsklick
+	// Items returns the menu for a right click. It is called each time
+	// the menu opens.
+	Items func() []Item
 }
 
 var (
@@ -238,7 +240,11 @@ func menu(h uintptr) {
 		return
 	}
 	defer procDestroyMenu.Call(m)
-	for i, it := range opts.Items {
+	var items []Item
+	if opts.Items != nil {
+		items = opts.Items()
+	}
+	for i, it := range items {
 		if it.Separator {
 			procAppendMenu.Call(m, mfSeparator, 0, 0)
 			continue
@@ -256,7 +262,7 @@ func menu(h uintptr) {
 	cmd, _, _ := procTrackPopupMenu.Call(m, tpmRightButton|tpmNoNotify|tpmReturnCmd,
 		uintptr(p.X), uintptr(p.Y), 0, h, 0)
 	procPostMessage.Call(h, wmNull, 0, 0)
-	if i := int(cmd) - 1; i >= 0 && i < len(opts.Items) && opts.Items[i].Do != nil {
-		go opts.Items[i].Do()
+	if i := int(cmd) - 1; i >= 0 && i < len(items) && items[i].Do != nil {
+		go items[i].Do()
 	}
 }

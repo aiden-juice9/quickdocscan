@@ -12,6 +12,17 @@ type Options struct {
 	KeepLoaded bool
 	Background uint32
 	Alive      func() (answered, genuine bool)
+	Texts      func() Texts
+}
+
+// Texts are the texts the window shows outside the page.
+type Texts struct {
+	Lang         string
+	OfflineTitle string
+	OfflineText  string
+	OfflineClose string
+	FolderTitle  string
+	FolderOK     string
 }
 
 // Show findet unter Linux nie ein Fenster.

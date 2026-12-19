@@ -11,6 +11,7 @@ import (
 
 	"quickdocscan/internal/app"
 	"quickdocscan/internal/esci2"
+	"quickdocscan/internal/i18n"
 )
 
 var errLinux = errors.New("unter Linux noch nicht eingebaut")
@@ -19,14 +20,14 @@ func openDevice(cfg app.DeviceConfig) (esci2.Transport, error) { return nil, err
 
 func openPath(path string, reveal bool) error {
 	if !filepath.IsAbs(path) {
-		return errors.New(path + " ist kein lokaler Pfad")
+		return i18n.E("error.path.local", "path", path)
 	}
 	st, err := os.Stat(path)
 	if err != nil {
 		return err
 	}
 	if !st.IsDir() && !strings.EqualFold(filepath.Ext(path), ".pdf") {
-		return errors.New(path + " ist kein PDF")
+		return i18n.E("error.path.pdf", "path", path)
 	}
 	return exec.Command("xdg-open", path).Start()
 }

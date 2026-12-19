@@ -5,6 +5,87 @@ let state = null;
 let lastNotice = 0;
 let firstLoad = true;
 
+// ---------- Language ----------
+//
+// The service names the effective language in /api/state (lang).
+// /api/lang/<code> returns its texts from lang/<code>.json. Keys the
+// language lacks carry the English text.
+//
+// A key is always a string literal passed directly to t() or tn(). The
+// test in internal/i18n finds used keys by these calls.
+let lang = "";
+let messages = {};
+let pluralRules, numberFormat, kbFormat, mbFormat;
+
+function setLocale(code) {
+  pluralRules = new Intl.PluralRules(code);
+  numberFormat = new Intl.NumberFormat(code);
+  kbFormat = new Intl.NumberFormat(code, { style: "unit", unit: "kilobyte", maximumFractionDigits: 0 });
+  mbFormat = new Intl.NumberFormat(code, { style: "unit", unit: "megabyte", minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+setLocale("en");
+
+// t returns the text for a key. vars fills placeholders such as {name}.
+// An unknown key yields the key itself.
+function t(key, vars) { return message(key, vars); }
+
+// message does the work of t for keys that are not literals.
+function message(key, vars) {
+  const text = Object.hasOwn(messages, key) ? messages[key] : key;
+  if (!vars) return text;
+  return text.replace(/\{(\w+)\}/g, (all, name) => (Object.hasOwn(vars, name) ? String(vars[name]) : all));
+}
+
+// tn returns the plural form for n: key.one or key.other, plus key.zero,
+// key.two, key.few and key.many in languages that use them. {n} carries
+// the formatted number.
+function tn(key, n, vars) {
+  const form = key + "." + pluralRules.select(n);
+  return message(Object.hasOwn(messages, form) ? form : key + ".other", { n: num(n), ...vars });
+}
+
+function num(n) { return numberFormat.format(n); }
+
+// applyStatic labels the fixed parts of index.html. data-i18n sets the
+// text of the element; data-i18n-title, -aria-label, -placeholder and -alt
+// set that attribute. A placeholder such as {button} in the text is
+// replaced by the child element with data-i18n-slot="button".
+const slotCache = new WeakMap();
+function applyStatic() {
+  document.documentElement.lang = lang;
+  for (const node of document.querySelectorAll("[data-i18n]")) {
+    const text = message(node.dataset.i18n);
+    if (!slotCache.has(node)) {
+      slotCache.set(node, new Map([...node.querySelectorAll(":scope > [data-i18n-slot]")].map((c) => [c.dataset.i18nSlot, c])));
+    }
+    const slots = slotCache.get(node);
+    if (slots.size === 0) { node.textContent = text; continue; }
+    // split with a capture group: odd positions hold the placeholder names.
+    node.replaceChildren(...text.split(/\{(\w+)\}/).map((part, i) => (i % 2 ? slots.get(part) || "{" + part + "}" : part)));
+  }
+  for (const attr of ["title", "aria-label", "placeholder", "alt"]) {
+    for (const node of document.querySelectorAll(`[data-i18n-${attr}]`)) {
+      node.setAttribute(attr, message(node.getAttribute(`data-i18n-${attr}`)));
+    }
+  }
+}
+
+// loadLang fetches the texts of a language and labels the fixed parts of
+// the page. refresh() draws everything else right after.
+async function loadLang(code) {
+  try {
+    const res = await fetch("/api/lang/" + encodeURIComponent(code));
+    if (!res.ok) throw new Error("Status " + res.status);
+    messages = await res.json();
+  } catch (e) {
+    console.error(e);
+    return;
+  }
+  lang = code;
+  try { setLocale(code); } catch (e) { setLocale("en"); }
+  applyStatic();
+}
+
 async function post(url, body) {
   const res = await fetch(url, {
     method: "POST",
@@ -12,7 +93,7 @@ async function post(url, body) {
     body: JSON.stringify(body || {}),
   });
   if (!res.ok) {
-    let text = "Das hat nicht geklappt.";
+    let text = t("error.generic");
     try { text = (await res.json()).error || text; } catch (e) { /* kein JSON */ }
     toast(text, "error");
     return false;
@@ -79,9 +160,10 @@ function button(cls, symbol, text) {
   return b;
 }
 
-function kb(bytes) {
-  if (bytes >= 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1).replace(".", ",") + " MB";
-  return Math.max(1, Math.round(bytes / 1024)) + " kB";
+// size formats a file size in the notation of the language: 1,5 MB or 1.5 MB.
+function size(bytes) {
+  if (bytes >= 1024 * 1024) return mbFormat.format(bytes / 1024 / 1024);
+  return kbFormat.format(Math.max(1, Math.round(bytes / 1024)));
 }
 
 // ---------- Kopfzeile ----------
@@ -89,19 +171,19 @@ function kb(bytes) {
 function renderDevice() {
   const d = state.device;
   const labels = {
-    disconnected: "Nicht verbunden",
-    idle: "Bereit",
-    scanning: "Scannt …",
+    disconnected: t("device.disconnected"),
+    idle: t("device.idle"),
+    scanning: t("device.scanning"),
   };
   $("status").className = "status " + d.state;
-  $("status-name").textContent = d.model || "Scanner";
+  $("status-name").textContent = d.model || t("device.name");
   $("status-text").textContent = labels[d.state] || d.state;
   $("btn-start").disabled = d.state !== "idle";
   $("btn-stop").disabled = d.state !== "scanning";
 
   $("sim").hidden = !d.simulated;
   if (d.simulated) {
-    $("sim-sheets").textContent = d.simSheets === 0 ? "Einzug leer" : d.simSheets + " Blatt im Einzug";
+    $("sim-sheets").textContent = d.simSheets === 0 ? t("sim.empty") : tn("sim.sheets", d.simSheets);
   }
 }
 
@@ -112,20 +194,27 @@ function renderDevice() {
 function metaParts(doc) {
   const kept = doc.pages.filter((p) => !p.removed).length;
   const dropped = doc.pages.length - kept;
-  const pages = kept === 1 ? "1 Seite" : kept + " Seiten";
   switch (doc.state) {
-    case "scanning": return [["Scannt … " + doc.pages.length + " Seiten bisher", "live"]];
-    case "processing": return [["Erkenne Text und schreibe PDF …", "live"]];
+    case "scanning": return [[tn("doc.scanning", doc.pages.length), "live"]];
+    case "processing": return [[t("doc.processing"), "live"]];
     case "saved": {
-      const parts = [[pages, ""]];
-      if (dropped > 0) parts.push([dropped + " aussortiert", "warn"]);
-      parts.push([kb(doc.bytes), ""], ["gespeichert", "ok"]);
+      const parts = [[tn("doc.pages", kept), ""]];
+      if (dropped > 0) parts.push([tn("doc.dropped", dropped), "warn"]);
+      parts.push([size(doc.bytes), ""], [t("doc.saved"), "ok"]);
       return parts;
     }
-    case "empty": return [["Keine Seite übrig, kein PDF", "warn"]];
-    case "error": return [[doc.error || "Fehler", "error"]];
+    case "empty": return [[t("doc.empty"), "warn"]];
+    case "error": return [[doc.error || t("doc.error"), "error"]];
   }
   return [];
+}
+
+function renderMeta(doc, meta) {
+  const parts = metaParts(doc);
+  const sig = JSON.stringify(parts);
+  if (meta.dataset.sig === sig) return;
+  meta.dataset.sig = sig;
+  meta.replaceChildren(...parts.map(([text, kind]) => el("span", "fact" + (kind ? " " + kind : ""), text)));
 }
 
 function openLightbox(doc, page) {
@@ -138,7 +227,7 @@ function openLightbox(doc, page) {
 
 // order zählt die Seiten, die in diesem Durchlauf neu dazukommen (gestaffelter Einflug).
 function renderPage(doc, page, node, order) {
-  const sig = JSON.stringify([page, doc.state]);
+  const sig = JSON.stringify([page, doc.state, lang]);
   if (node && node.dataset.sig === sig) return node;
 
   const fresh = el("div", "page" + (page.removed ? " removed" : ""));
@@ -152,23 +241,24 @@ function renderPage(doc, page, node, order) {
 
   const busy = doc.state === "scanning" || doc.state === "processing";
   const cut = el("button", "cut");
-  cut.title = "Hier trennen: Ab dieser Seite beginnt ein neues Dokument";
+  cut.title = t("page.cut.title");
+  cut.dataset.label = t("page.cut"); // shown on hover by .cut::after in style.css
   cut.disabled = busy;
   cut.onclick = () => post(`/api/docs/${doc.id}/pages/${page.id}/split`);
   fresh.append(cut);
 
   const sheet = el("div", "sheet");
   const thumb = el("div", "thumb");
-  thumb.dataset.why = page.blank ? "leer, aussortiert" : "aussortiert";
+  thumb.dataset.why = page.blank ? t("page.droppedBlank") : t("page.dropped");
   if (page.ready) {
     const img = el("img");
-    img.alt = "Seite " + page.id.slice(1).replace(/^0+/, "");
+    img.alt = t("page.alt", { n: num(Number(page.id.slice(1))) });
     img.loading = "lazy";
     img.onload = img.onerror = () => img.classList.add("in");
     img.src = `/api/docs/${doc.id}/pages/${page.id}/thumb?v=${page.version}`;
     thumb.append(img);
   } else {
-    thumb.append(el("div", "wait", "wird gelesen …"));
+    thumb.append(el("div", "wait", t("page.reading")));
   }
   thumb.onclick = (ev) => {
     if (ev.target.closest(".tools")) return;
@@ -179,15 +269,15 @@ function renderPage(doc, page, node, order) {
     const tools = el("div", "tools");
     const left = el("button");
     left.append(icon("rotl"));
-    left.title = "Nach links drehen";
+    left.title = t("page.rotateLeft");
     left.setAttribute("aria-label", left.title);
     left.onclick = () => post(`/api/docs/${doc.id}/pages/${page.id}/rotate`, { counterclockwise: true });
     const right = el("button");
     right.append(icon("rotr"));
-    right.title = "Nach rechts drehen";
+    right.title = t("page.rotateRight");
     right.setAttribute("aria-label", right.title);
     right.onclick = () => post(`/api/docs/${doc.id}/pages/${page.id}/rotate`, {});
-    const toggle = el("button", "", page.removed ? "zurückholen" : "aussortieren");
+    const toggle = el("button", "", page.removed ? t("page.restore") : t("page.drop"));
     toggle.onclick = () => post(`/api/docs/${doc.id}/pages/${page.id}/remove`, { removed: !page.removed });
     tools.append(left, right, toggle);
     thumb.append(tools);
@@ -195,8 +285,9 @@ function renderPage(doc, page, node, order) {
   sheet.append(thumb);
 
   const cap = el("div", "caption");
-  cap.append(el("span", "", "Blatt " + page.sheet + (page.back ? " · Rückseite" : "")));
-  if (page.blank) cap.append(el("span", "tag", "leer"));
+  const sheetNo = { n: num(page.sheet) };
+  cap.append(el("span", "", page.back ? t("page.sheetBack", sheetNo) : t("page.sheet", sheetNo)));
+  if (page.blank) cap.append(el("span", "tag", t("page.blank")));
   sheet.append(cap);
   fresh.append(sheet);
 
@@ -223,7 +314,6 @@ function renderDoc(doc, node, order) {
     const name = el("input", "doc-name");
     name.type = "text";
     name.spellcheck = false;
-    name.setAttribute("aria-label", "Name des Dokuments");
     name.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter") name.blur();
       if (ev.key === "Escape") { name.value = name.dataset.saved; name.blur(); }
@@ -235,21 +325,20 @@ function renderDoc(doc, node, order) {
     const title = el("div", "doc-title");
     title.append(name, el("div", "doc-meta"));
 
-    const again = button("btn small primary again", "rotr", "Erneut speichern");
+    // The labels are set below, on every change of the language.
+    const again = button("btn small primary again", "rotr", "");
     again.onclick = () => post(`/api/docs/${doc.id}/save`);
-    const open = button("btn small primary open", "open", "Öffnen");
+    const open = button("btn small primary open", "open", "");
     open.onclick = () => post(`/api/docs/${doc.id}/open`, {});
-    const reveal = button("btn small reveal", "folder", "Im Ordner zeigen");
-    reveal.title = "Im Ordner zeigen";
+    const reveal = button("btn small reveal", "folder", "");
     reveal.onclick = () => post(`/api/docs/${doc.id}/open`, { reveal: true });
-    const del = button("btn small ghost del", "trash", "Löschen");
-    del.title = "Löschen";
+    const del = button("btn small ghost del", "trash", "");
     const delText = del.querySelector(".lbl");
     del.onclick = () => {
       if (del.dataset.armed === "1") { post(`/api/docs/${doc.id}/delete`); return; }
       del.dataset.armed = "1";
-      delText.textContent = "Wirklich löschen?";
-      setTimeout(() => { del.dataset.armed = ""; delText.textContent = "Löschen"; }, 3000);
+      delText.textContent = t("doc.delete.confirm");
+      setTimeout(() => { del.dataset.armed = ""; delText.textContent = t("doc.delete"); }, 3000);
     };
     const actions = el("div", "doc-actions");
     actions.append(again, open, reveal, del);
@@ -263,24 +352,30 @@ function renderDoc(doc, node, order) {
   const pick = (sel) => node.querySelector(sel);
   const name = pick(".doc-name");
   const meta = pick(".doc-meta");
-  const again = pick(".again");
-  const open = pick(".open");
-  const reveal = pick(".reveal");
-  const del = pick(".del");
+  const again = pick(".btn.again");
+  const open = pick(".btn.open");
+  const reveal = pick(".btn.reveal");
+  const del = pick(".btn.del");
 
+  if (node.dataset.lang !== lang) {
+    node.dataset.lang = lang;
+    const label = (btn, text) => { btn.querySelector(".lbl").textContent = text; };
+    name.setAttribute("aria-label", t("doc.name.label"));
+    label(again, t("doc.saveAgain"));
+    label(open, t("doc.open"));
+    label(reveal, t("doc.reveal"));
+    reveal.title = t("doc.reveal");
+    label(del, del.dataset.armed === "1" ? t("doc.delete.confirm") : t("doc.delete"));
+    del.title = t("doc.delete");
+  }
   again.hidden = doc.state !== "error";
-  const shown = doc.name || "Neues Dokument";
+  const shown = doc.name || t("doc.new");
   if (document.activeElement !== name) name.value = shown;
   name.dataset.saved = shown;
   const busy = doc.state === "scanning" || doc.state === "processing";
   name.disabled = busy || !doc.name;
 
-  const parts = metaParts(doc);
-  const metaSig = JSON.stringify(parts);
-  if (meta.dataset.sig !== metaSig) {
-    meta.dataset.sig = metaSig;
-    meta.replaceChildren(...parts.map(([text, kind]) => el("span", "fact" + (kind ? " " + kind : ""), text)));
-  }
+  renderMeta(doc, meta);
   open.disabled = reveal.disabled = !doc.path;
   del.disabled = busy;
 
@@ -323,26 +418,49 @@ function renderDocs() {
 
 // ---------- Einstellungen ----------
 
+// fillSelect replaces the options of a select when sig has changed.
+// options is a list of [value, text]. The selected value is kept.
+function fillSelect(sel, sig, options) {
+  if (sel.dataset.sig === sig) return;
+  sel.dataset.sig = sig;
+  const keep = sel.value;
+  sel.replaceChildren(...options.map(([value, text]) => {
+    const o = el("option", "", text);
+    o.value = value;
+    return o;
+  }));
+  if (keep !== "") sel.value = keep;
+}
+
 function renderConfig() {
-  if (!$("drawer").hidden && $("drawer").contains(document.activeElement)) return;
   const c = state.config;
+  const d = state.device;
+  // Texts and options are updated on every call, the values below only
+  // while the drawer does not have the focus.
+  $("cfg-info").textContent =
+    (d.model ? t("settings.info.device", { model: d.model, serial: d.serial }) + "\n" : "") +
+    (d.lastPacket ? t("settings.info.packet", { packet: d.lastPacket }) + "\n" : "") +
+    (state.ocr ? t("settings.info.ocrOn") : t("settings.info.ocrOff"));
+  // Languages: "auto" and every available language under its own name.
+  const codes = state.languages.map((l) => l.code);
+  fillSelect($("cfg-language"), lang + "|" + codes.join(),
+    [["auto", t("settings.language.auto")], ...state.languages.map((l) => [l.code, l.name])]);
+
+  if (!$("drawer").hidden && $("drawer").contains(document.activeElement)) return;
   $("cfg-target").value = c.targetDir;
+  $("cfg-language").value = codes.includes(c.language) ? c.language : "auto";
   $("cfg-dpi").value = String(c.scan.dpi);
   $("cfg-color").value = c.scan.color;
   $("cfg-duplex").checked = c.scan.duplex;
   $("cfg-blank").checked = c.pages.dropBlank;
   $("cfg-separator").checked = c.pages.separatorSheet;
   $("cfg-window").checked = c.showWindowOnScan;
-  const d = state.device;
-  $("cfg-info").textContent =
-    (d.model ? `Gerät: ${d.model}, Seriennummer ${d.serial}\n` : "") +
-    (d.lastPacket ? `Letztes Tastenpaket: ${d.lastPacket}\n` : "") +
-    (state.ocr ? "Texterkennung: aktiv" : "Texterkennung: nicht verfügbar");
 }
 
 function saveConfig() {
   post("/api/config", {
     targetDir: $("cfg-target").value,
+    language: $("cfg-language").value,
     showWindowOnScan: $("cfg-window").checked,
     scan: {
       dpi: Number($("cfg-dpi").value),
@@ -367,11 +485,14 @@ async function refresh() {
     next = await res.json();
   } catch (e) {
     $("status").className = "status disconnected";
-    $("status-text").textContent = "Dienst nicht erreichbar";
+    $("status-text").textContent = t("status.unreachable");
   }
   if (next) try {
     next.docs = next.docs || [];
+    next.languages = next.languages || [];
     for (const doc of next.docs) doc.pages = doc.pages || [];
+    // New language: fetch its texts first, then draw everything.
+    if (next.lang && next.lang !== lang) await loadLang(next.lang);
     state = next;
     renderDevice();
     renderDocs();
@@ -387,8 +508,10 @@ async function refresh() {
     // Ein Fehler in der Darstellung ist kein Verbindungsproblem.
     console.error(e);
     $("status").className = "status disconnected";
-    $("status-text").textContent = "Fehler in der Oberfläche: " + e.message;
+    $("status-text").textContent = t("status.uiError", { message: e.message });
   }
+  // Shows the page, which index.html hides until the first pass is done.
+  document.documentElement.classList.remove("i18n-wait");
   loading = false;
   if (again) { again = false; refresh(); }
 }
@@ -398,7 +521,7 @@ function connect() {
   es.addEventListener("changed", refresh);
   es.onerror = () => {
     $("status").className = "status disconnected";
-    $("status-text").textContent = "Dienst nicht erreichbar";
+    $("status-text").textContent = t("status.unreachable");
   };
 }
 
@@ -415,7 +538,7 @@ $("btn-settings").onclick = () => {
   setDrawer(d.hidden || d.classList.contains("closing"));
 };
 $("drawer-close").onclick = () => setDrawer(false);
-for (const id of ["cfg-target", "cfg-dpi", "cfg-color", "cfg-duplex", "cfg-blank", "cfg-separator", "cfg-window"]) {
+for (const id of ["cfg-target", "cfg-dpi", "cfg-color", "cfg-duplex", "cfg-blank", "cfg-separator", "cfg-window", "cfg-language"]) {
   $(id).addEventListener("change", saveConfig);
 }
 $("sim-load").onclick = () => post("/api/sim/load");
