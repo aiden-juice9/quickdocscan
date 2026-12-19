@@ -10,7 +10,7 @@ import (
 	"quickdocscan/internal/sim"
 )
 
-// Hub meldet Änderungen an alle offenen Fenster.
+// Hub reports changes to all open windows.
 type Hub struct {
 	mu   sync.Mutex
 	subs map[chan struct{}]bool
@@ -32,8 +32,8 @@ func (h *Hub) Unsubscribe(c chan struct{}) {
 	h.mu.Unlock()
 }
 
-// Notify weckt alle Fenster. Mehrere Meldungen kurz hintereinander
-// fallen zu einer zusammen.
+// Notify wakes all windows. Several calls in quick succession collapse
+// into one signal.
 func (h *Hub) Notify() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -61,7 +61,7 @@ func busy(d *Doc) error {
 	return nil
 }
 
-// SetRemoved nimmt eine Seite aus dem PDF oder holt sie zurück.
+// SetRemoved drops a page from the PDF or restores it.
 func (a *App) SetRemoved(docID, pageID string, removed bool) error {
 	err := a.store.Update(docID, func(d *Doc) error {
 		if err := busy(d); err != nil {
@@ -80,8 +80,8 @@ func (a *App) SetRemoved(docID, pageID string, removed bool) error {
 	return err
 }
 
-// Rotate dreht eine Seite um 90 Grad im Uhrzeigersinn (oder dagegen) und
-// erkennt den Text neu.
+// Rotate turns a page by 90 degrees clockwise (or counterclockwise) and
+// recognises the text again.
 func (a *App) Rotate(docID, pageID string, clockwise bool) error {
 	err := a.store.Update(docID, func(d *Doc) error {
 		if err := busy(d); err != nil {
@@ -107,7 +107,7 @@ func (a *App) Rotate(docID, pageID string, clockwise bool) error {
 	return err
 }
 
-// Split trennt das Dokument vor der genannten Seite.
+// Split splits the document before the given page.
 func (a *App) Split(docID, pageID string) error {
 	d, ok := a.store.Get(docID)
 	if !ok {
@@ -133,8 +133,8 @@ func (a *App) Split(docID, pageID string) error {
 	return nil
 }
 
-// SaveAgain schreibt das PDF erneut, etwa nachdem es beim ersten Versuch
-// in einem anderen Programm geöffnet war.
+// SaveAgain writes the PDF again, for example after another program had
+// it open during the first attempt.
 func (a *App) SaveAgain(docID string) error {
 	d, ok := a.store.Get(docID)
 	if !ok {
@@ -147,7 +147,7 @@ func (a *App) SaveAgain(docID string) error {
 	return nil
 }
 
-// Rename benennt das PDF um.
+// Rename renames the PDF.
 func (a *App) Rename(docID, name string) error {
 	name = CleanName(name)
 	if name == "" {
@@ -178,7 +178,7 @@ func (a *App) Rename(docID, name string) error {
 	})
 }
 
-// Delete entfernt das Dokument samt PDF.
+// Delete removes the document and its PDF.
 func (a *App) Delete(docID string) error {
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
@@ -189,7 +189,7 @@ func (a *App) Delete(docID string) error {
 	if err := busy(&d); err != nil {
 		return err
 	}
-	// Ein gelöschtes Dokument nimmt keine weiteren Seiten an.
+	// A deleted document takes no more pages.
 	if a.Device().AppendDoc == docID {
 		a.FinishAppend()
 	}
@@ -203,7 +203,7 @@ func (a *App) Delete(docID string) error {
 
 // ---------- Simulator ----------
 
-// SimLoad legt den Demo-Stapel in den Einzug des Simulators.
+// SimLoad puts the demo stack into the feeder of the simulator.
 func (a *App) SimLoad() error {
 	if a.sim == nil {
 		return i18n.E("error.sim.off")
@@ -213,7 +213,7 @@ func (a *App) SimLoad() error {
 	return nil
 }
 
-// SimPress drückt eine Taste am Simulator.
+// SimPress presses a button on the simulator.
 func (a *App) SimPress(button string) error {
 	if a.sim == nil {
 		return i18n.E("error.sim.off")

@@ -15,10 +15,10 @@ import (
 	"quickdocscan/internal/pdf"
 )
 
-// Page ist eine gescannte Seite im Spool.
+// Page is a scanned page in the spool.
 type Page struct {
 	ID     string `json:"id"`
-	Sheet  int    `json:"sheet"` // Blattnummer im Stapel, ab 1
+	Sheet  int    `json:"sheet"` // number of the sheet in the stack, from 1
 	Back   bool   `json:"back"`
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
@@ -27,23 +27,23 @@ type Page struct {
 	// page, by the other pages of the scan or by the user.
 	Oriented bool `json:"oriented"`
 
-	Ready bool    `json:"ready"` // Vorschau, Tintenmessung und OCR fertig
+	Ready bool    `json:"ready"` // thumbnail, ink measurement and OCR are done
 	Ink   float64 `json:"ink"`
 	Words int     `json:"words"`
-	Blank bool    `json:"blank"` // als leer erkannt
-	// Removed heißt: Die Seite fehlt im PDF. Leere Seiten setzt der Dienst
-	// selbst auf Removed, der Nutzer kann jede Seite zurückholen.
+	Blank bool    `json:"blank"` // detected as blank
+	// Removed means: the page is not in the PDF. The service sets Removed
+	// on blank pages itself, the user can restore any page.
 	Removed bool `json:"removed"`
-	// Version zählt Änderungen an der Vorschau, damit der Browser neu lädt.
+	// Version counts changes of the thumbnail. It is part of the thumbnail URL.
 	Version int `json:"version"`
 }
 
-// Doc ist ein Dokument: eine Folge von Seiten und das daraus geschriebene PDF.
+// Doc is a document: a sequence of pages and the PDF written from them.
 type Doc struct {
 	ID      string    `json:"id"`
 	Created time.Time `json:"created"`
-	Name    string    `json:"name"`  // Dateiname ohne Endung
-	Path    string    `json:"path"`  // geschriebenes PDF, leer solange keins da ist
+	Name    string    `json:"name"`  // file name without extension
+	Path    string    `json:"path"`  // written PDF, empty while there is none
 	State   string    `json:"state"` // scanning, processing, saved, empty, error
 	Error   string    `json:"error,omitempty"`
 	ErrMsg  *i18n.Msg `json:"errorMsg,omitempty"` // Error as a translatable text, nil for errors without one
@@ -60,11 +60,11 @@ const (
 	StateError      = "error"
 )
 
-// Store hält die Dokumente im Speicher und im Spool-Ordner.
+// Store keeps the documents in memory and in the spool folder.
 type Store struct {
 	mu   sync.Mutex
 	dir  string
-	docs []*Doc // älteste zuerst
+	docs []*Doc // oldest first
 	seq  int
 
 	onChange func()
@@ -88,7 +88,7 @@ func OpenStore(dir string, onChange func()) (*Store, error) {
 		if json.Unmarshal(b, &d) != nil || d.ID != e.Name() {
 			continue
 		}
-		// Ein Dokument, das beim letzten Lauf nicht fertig wurde.
+		// A document the last run did not finish.
 		if d.State == StateScanning || d.State == StateProcessing {
 			d.State = StateError
 			interrupted := i18n.E("error.doc.interrupted")
@@ -108,12 +108,12 @@ func (s *Store) changed() {
 
 func (s *Store) docDir(id string) string { return filepath.Join(s.dir, id) }
 
-// PageFile liefert den Pfad des Seitenbilds.
+// PageFile returns the path of the page image.
 func (s *Store) PageFile(docID, pageID string) string {
 	return filepath.Join(s.docDir(docID), pageID+".jpg")
 }
 
-// ThumbFile liefert den Pfad der Vorschau.
+// ThumbFile returns the path of the thumbnail.
 func (s *Store) ThumbFile(docID, pageID string) string {
 	return filepath.Join(s.docDir(docID), pageID+".thumb.jpg")
 }
@@ -122,7 +122,7 @@ func (s *Store) wordsFile(docID, pageID string) string {
 	return filepath.Join(s.docDir(docID), pageID+".words.json")
 }
 
-// save schreibt die Metadaten. Der Aufrufer hält s.mu.
+// save writes the metadata. The caller holds s.mu.
 func (s *Store) save(d *Doc) {
 	b, _ := json.MarshalIndent(d, "", " ")
 	tmp := filepath.Join(s.docDir(d.ID), "meta.json.tmp")
@@ -131,7 +131,7 @@ func (s *Store) save(d *Doc) {
 	}
 }
 
-// NewDoc legt ein leeres Dokument an.
+// NewDoc creates an empty document.
 func (s *Store) NewDoc(dpi int, state string) (*Doc, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -148,7 +148,7 @@ func (s *Store) NewDoc(dpi int, state string) (*Doc, error) {
 	return d, nil
 }
 
-// AddPage legt das Seitenbild im Spool ab und hängt die Seite an.
+// AddPage stores the page image in the spool and appends the page.
 func (s *Store) AddPage(docID string, p Page, jpeg []byte) (*Page, error) {
 	s.mu.Lock()
 	d := s.find(docID)
@@ -190,7 +190,7 @@ func (d *Doc) page(id string) *Page {
 	return nil
 }
 
-// Update ändert ein Dokument unter der Sperre und speichert es.
+// Update changes a document under the lock and saves it.
 func (s *Store) Update(docID string, fn func(d *Doc) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -209,18 +209,18 @@ func (s *Store) Update(docID string, fn func(d *Doc) error) error {
 	return nil
 }
 
-// Snapshot liefert Kopien der jüngsten Dokumente, neueste zuerst.
+// Snapshot returns copies of the latest documents, newest first.
 func (s *Store) Snapshot(limit int) []Doc {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := []Doc{} // nie nil: Die Oberfläche erwartet eine Liste
+	out := []Doc{} // never nil: the interface expects a list
 	for i := len(s.docs) - 1; i >= 0 && len(out) < limit; i-- {
 		out = append(out, s.docs[i].clone())
 	}
 	return out
 }
 
-// Get liefert eine Kopie des Dokuments.
+// Get returns a copy of the document.
 func (s *Store) Get(id string) (Doc, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -241,7 +241,7 @@ func (d *Doc) clone() Doc {
 	return c
 }
 
-// SaveWords legt den erkannten Text einer Seite ab.
+// SaveWords stores the recognised text of a page.
 func (s *Store) SaveWords(docID, pageID string, words []pdf.Word) {
 	b, _ := json.Marshal(words)
 	os.WriteFile(s.wordsFile(docID, pageID), b, 0o644)
@@ -257,8 +257,8 @@ func (s *Store) LoadWords(docID, pageID string) []pdf.Word {
 	return w
 }
 
-// MovePages verschiebt die Seiten ab Index from in ein neues Dokument,
-// das direkt hinter dem alten einsortiert wird.
+// MovePages moves the pages from index from on into a new document,
+// which is placed directly behind the old one.
 func (s *Store) MovePages(docID string, from int) (*Doc, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -270,8 +270,8 @@ func (s *Store) MovePages(docID string, from int) (*Doc, error) {
 		return nil, i18n.E("error.split")
 	}
 	s.seq++
-	// Die Zeit des neuen Dokuments liegt knapp hinter der des alten,
-	// damit die Reihenfolge nach einem Neustart stimmt.
+	// The time of the new document lies just after that of the old one.
+	// OpenStore sorts by this time after a restart.
 	nd := &Doc{
 		ID:      fmt.Sprintf("%s-%03d", d.Created.Format("20060102-150405"), s.seq%1000),
 		Created: d.Created.Add(time.Duration(s.seq) * time.Millisecond),
@@ -297,7 +297,7 @@ func (s *Store) MovePages(docID string, from int) (*Doc, error) {
 	}
 	d.Pages = d.Pages[:from]
 
-	// Hinter dem alten Dokument einsortieren.
+	// Inserts it behind the old document.
 	idx := len(s.docs)
 	for i, x := range s.docs {
 		if x == d {
@@ -314,7 +314,7 @@ func (s *Store) MovePages(docID string, from int) (*Doc, error) {
 	return nd, nil
 }
 
-// Remove löscht ein Dokument aus dem Spool. Das PDF fasst es nicht an.
+// Remove deletes a document from the spool. It does not touch the PDF.
 func (s *Store) Remove(docID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -329,8 +329,8 @@ func (s *Store) Remove(docID string) error {
 	return i18n.E("error.doc.missing", "doc", docID)
 }
 
-// Expire löscht Spool-Einträge, die älter als keepDays Tage sind. Die
-// PDFs im Zielordner bleiben.
+// Expire deletes spool entries older than keepDays days. The PDFs in the
+// target folder stay.
 func (s *Store) Expire(keepDays int) int {
 	if keepDays <= 0 {
 		return 0
@@ -352,7 +352,7 @@ func (s *Store) Expire(keepDays int) int {
 
 var badName = regexp.MustCompile(`[<>:"/\\|?*\x00-\x1f]`)
 
-// CleanName macht aus einer Eingabe einen erlaubten Dateinamen ohne Endung.
+// CleanName turns an input into a valid file name without extension.
 func CleanName(name string) string {
 	name = strings.TrimSpace(name)
 	if strings.HasSuffix(strings.ToLower(name), ".pdf") {
@@ -366,9 +366,8 @@ func CleanName(name string) string {
 	return name
 }
 
-// NextName bildet aus dem Muster den nächsten freien Dateinamen im
-// Zielordner. taken sind Namen, die gerade vergeben, aber noch nicht
-// geschrieben sind.
+// NextName builds the next free file name in the target folder from the
+// pattern. taken holds names that are assigned but not yet written.
 func NextName(pattern, dir string, now time.Time, taken map[string]bool) string {
 	base := pattern
 	for k, v := range map[string]string{

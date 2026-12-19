@@ -1,4 +1,4 @@
-// Package web enthält die Oberfläche.
+// Package web holds the user interface.
 package web
 
 import "embed"

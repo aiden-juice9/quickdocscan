@@ -1,11 +1,11 @@
 //go:build !windows
 
-// Package window zeigt die Oberfläche in einem eigenen Fenster.
+// Package window shows the interface in a window of its own.
 package window
 
 import "errors"
 
-// Options steuert, wie das Fenster startet.
+// Options controls how the window starts.
 type Options struct {
 	Instance   string
 	Hidden     bool
@@ -25,13 +25,13 @@ type Texts struct {
 	FolderOK     string
 }
 
-// Show findet unter Linux nie ein Fenster.
+// Show never finds a window on Linux.
 func Show(instance string) bool { return false }
 
-// Quit hat unter Linux nichts zu beenden.
+// Quit has nothing to end on Linux.
 func Quit(instance string) {}
 
-// Open gibt es nur unter Windows. Unter Linux läuft die Oberfläche im Browser.
+// Open exists only on Windows. On Linux the interface runs in the browser.
 func Open(url, dataDir string, o Options) error {
 	return errors.New("kein eigenes Fenster auf diesem System: " + url + " im Browser öffnen")
 }

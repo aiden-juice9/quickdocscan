@@ -10,12 +10,12 @@
 <title>Quick Document Scan</title>
 <link rel="icon" href="data:,">
 <meta name="theme-color" content="#070B16">
-<!-- Hintergrund sofort setzen, damit beim Laden nichts weiß aufblitzt (gleiche Werte wie --bg und --bar in style.css). -->
+<!-- Sets the background before style.css has loaded (same values as --bg and --bar in style.css). -->
 <style>html { background: #0A0F1E; color-scheme: dark; } .i18n-wait body { visibility: hidden; }</style>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<!-- Symbole: 24er-Raster, Strich 1.6. Eingebunden per <use href="#i-…">. -->
+<!-- Icons: 24 px grid, stroke 1.6. Included with <use href="#i-…">. -->
 <svg class="sprite" aria-hidden="true" focusable="false">
   <symbol id="i-scan" viewBox="0 0 24 24"><path d="M7 9V5.5A1.5 1.5 0 0 1 8.5 4h5L17 7.5V9M7 15v3.5A1.5 1.5 0 0 0 8.5 20h7a1.5 1.5 0 0 0 1.5-1.5V15M3.5 12h17"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2.3h7.4a2 2 0 0 1 2 2v7.2a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
@@ -30,7 +30,7 @@
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
 </svg>
 
-<!-- Linke Leiste: Zeichen oben, Werkzeuge darunter, Einstellungen unten. -->
+<!-- Left rail: logo at the top, tools below, settings at the bottom. -->
 <nav class="rail" aria-label="Tools" data-i18n-aria-label="rail.label">
   <div class="rail-logo" data-drag>
     <span class="brand-mark"><svg class="ic" aria-hidden="true"><use href="#i-scan"/></svg></span>
@@ -40,14 +40,14 @@
   <button class="rail-btn" id="btn-settings" aria-expanded="false" aria-controls="drawer"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg><span class="lbl" data-i18n="rail.settings">Settings</span></button>
 </nav>
 
-<!-- Kopfzeile. Im eigenen Fenster ist sie die Titelleiste (data-drag, window.js). -->
+<!-- Header bar. In the own window it is the title bar (data-drag, window.js). -->
 <header class="bar" data-drag>
   <div class="bar-title">Quick Document Scan</div>
   <div class="status" id="status"><span class="dot"></span><b id="status-name" data-i18n="device.name">Scanner</b><span id="status-text" data-i18n="status.connecting">Connecting…</span></div>
   <div class="spacer"></div>
   <button class="btn stop" id="btn-stop" disabled><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg><span class="lbl" data-i18n="scan.stop">Stop</span></button>
   <button class="btn go" id="btn-start" disabled><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span class="lbl" data-i18n="scan.start">Scan</span></button>
-  <!-- Fensterknöpfe: nur im eigenen Fenster sichtbar (html.in-window), bedient von window.js. -->
+  <!-- Window buttons: visible only in the own window (html.in-window), handled by window.js. -->
   <div class="winctl" data-nodrag>
     <button data-win="min" aria-label="Minimise" data-i18n-aria-label="window.minimize"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5.5h10"/></svg></button>
     <button data-win="max" aria-label="Maximise" data-i18n-aria-label="window.maximize">
@@ -67,7 +67,7 @@
   <button class="btn small" id="sim-stop"><i class="key stop"></i><span data-i18n="sim.red">Red button</span></button>
 </section>
 
-<!-- Nur dieser Bereich rollt. Leisten und Fensterknöpfe bleiben stehen. -->
+<!-- Only this area scrolls. The bars and the window buttons stay in place. -->
 <div class="scroll">
 <main id="docs"></main>
 <div class="empty" id="empty" hidden>

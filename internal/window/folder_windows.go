@@ -9,8 +9,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Der Ordnerdialog von Windows (IFileOpenDialog mit FOS_PICKFOLDERS),
-// direkt über COM angesprochen.
+// The Windows folder dialog (IFileOpenDialog with FOS_PICKFOLDERS),
+// called directly through COM.
 
 var (
 	ole32   = windows.NewLazySystemDLL("ole32.dll")
@@ -27,7 +27,7 @@ var (
 const (
 	clsctxInprocServer = 1
 
-	// Plätze in den Funktionstabellen der COM-Schnittstellen.
+	// Slots in the function tables of the COM interfaces.
 	comRelease           = 2
 	dialogShow           = 3
 	dialogSetOptions     = 9
@@ -44,8 +44,8 @@ const (
 	comTableSizeForIndex = 32
 )
 
-// comCall ruft die Funktion index der COM-Schnittstelle obj auf und
-// meldet, ob sie gelungen ist.
+// comCall calls function index of the COM interface obj and reports
+// whether it succeeded.
 func comCall(obj unsafe.Pointer, index int, args ...uintptr) bool {
 	table := *(**[comTableSizeForIndex]uintptr)(obj)
 	all := append([]uintptr{uintptr(obj)}, args...)
@@ -88,7 +88,7 @@ func pickFolder(owner uintptr, start, title, okLabel string) (path string, ok bo
 	}
 
 	if !comCall(dialog, dialogShow, owner) {
-		return "", false // abgebrochen
+		return "", false // cancelled
 	}
 	var result unsafe.Pointer
 	if !comCall(dialog, dialogGetResult, uintptr(unsafe.Pointer(&result))) || result == nil {

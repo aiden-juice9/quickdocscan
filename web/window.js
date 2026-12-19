@@ -1,23 +1,23 @@
-// Fensterfunktionen für das randlose App-Fenster.
+// Window functions for the borderless app window.
 //
-// Im eigenen Fenster stellt das Programm winAction bereit und meldet
-// seinen Zustand über __winState. Im Browser fehlt winAction, dann tut
-// diese Datei nichts.
+// In its own window the program provides winAction and reports its state
+// through __winState. In a browser winAction is missing, and this file
+// does nothing.
 //
-// Vertrag mit dem Markup:
-//   [data-drag]           Fläche, an der man das Fenster verschiebt
-//   [data-nodrag]         Ausnahme innerhalb einer solchen Fläche
-//   [data-win="min|max|close"]  Fensterknöpfe
-//   [data-pick-folder="<id>"]   Knopf, der den Ordnerdialog öffnet und das
-//                               Eingabefeld mit dieser id füllt
-// Klassen an <html>: in-window, maximized, win-inactive
+// Contract with the markup:
+//   [data-drag]           area that moves the window when dragged
+//   [data-nodrag]         exception inside such an area
+//   [data-win="min|max|close"]  window buttons
+//   [data-pick-folder="<id>"]   button that opens the folder dialog and
+//                               fills the input field with this id
+// Classes on <html>: in-window, maximized, win-inactive
 (() => {
   if (typeof window.winAction !== "function") return;
   const root = document.documentElement;
   root.classList.add("in-window");
 
-  // Schmaler Streifen an der Oberkante zum Größenziehen. Links, rechts
-  // und unten erledigt das der unsichtbare Fensterrand von Windows.
+  // Narrow strip along the top edge for resizing. On the left, right and
+  // bottom the invisible window border of Windows does that.
   const edge = document.createElement("div");
   edge.setAttribute("data-nodrag", "");
   edge.style.cssText =
@@ -43,8 +43,8 @@
     if (b) window.winAction(b.dataset.win);
   });
 
-  // Ordnerdialog von Windows: Ein Knopf mit data-pick-folder="<id>" füllt
-  // das Eingabefeld mit dieser id und löst dort "change" aus.
+  // Windows folder dialog: a button with data-pick-folder="<id>" fills
+  // the input field with this id and fires "change" on it.
   let pickInput = null;
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-pick-folder]");

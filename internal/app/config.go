@@ -20,10 +20,10 @@ type Config struct {
 	Language         string `toml:"language" json:"language"` // "auto" or the code of a file in web/lang
 	ShowWindowOnScan bool   `toml:"show_window_on_scan" json:"showWindowOnScan"`
 	KeepDays         int    `toml:"keep_days" json:"keepDays"`
-	// KeepWindowLoaded lädt das Fenster beim Start des Dienstes
-	// unsichtbar vor und behält es nach dem Schließen im Speicher.
+	// KeepWindowLoaded preloads the window hidden when the service starts
+	// and keeps it in memory after it is closed.
 	KeepWindowLoaded bool `toml:"keep_window_loaded" json:"keepWindowLoaded"`
-	// TrayIcon zeigt das Programm im Infobereich der Taskleiste.
+	// TrayIcon shows the program in the notification area of the taskbar.
 	TrayIcon bool `toml:"tray_icon" json:"trayIcon"`
 
 	Scan   ScanConfig   `toml:"scan" json:"scan"`
@@ -34,7 +34,7 @@ type Config struct {
 
 type ScanConfig struct {
 	DPI          int     `toml:"dpi" json:"dpi"`
-	Color        string  `toml:"color" json:"color"` // color oder gray
+	Color        string  `toml:"color" json:"color"` // color or gray
 	Duplex       bool    `toml:"duplex" json:"duplex"`
 	JPEGQuality  int     `toml:"jpeg_quality" json:"jpegQuality"`
 	PageWidthMM  float64 `toml:"page_width_mm" json:"pageWidthMM"`
@@ -50,9 +50,9 @@ type PagesConfig struct {
 	// AutoRotate turns each page to the rotation at which its text reads
 	// upright.
 	AutoRotate bool `toml:"auto_rotate" json:"autoRotate"`
-	// AppendSeconds ist der Nachlege-Modus: So lange bleibt ein Dokument
-	// nach dem Scan offen, und der nächste Scan hängt daran an. 0 ist
-	// aus, -1 heißt: offen, bis der Nutzer abschließt.
+	// AppendSeconds is the append mode: a document stays open this long
+	// after the scan, and the next scan appends to it. 0 is off, -1
+	// means: open until the user finishes the document.
 	AppendSeconds int `toml:"append_seconds" json:"appendSeconds"`
 }
 
@@ -64,9 +64,9 @@ type OCRConfig struct {
 type DeviceConfig struct {
 	VendorID  uint16 `toml:"vendor_id" json:"vendorID"`
 	ProductID uint16 `toml:"product_id" json:"productID"`
-	// Tastenpakete als Hex-Präfix. Am DS-410 gemessen: grüne Taste
-	// 0101…, rote Taste 0200…. Leere Startliste: Jedes Paket, das kein
-	// Stopp-Paket ist, startet den Scan.
+	// Button packets as hex prefixes. The DS-410 sends 0101… for the
+	// green button and 0200… for the red one. With an empty start list
+	// every packet that is no stop packet starts the scan.
 	StartPackets []string `toml:"start_packets" json:"startPackets"`
 	StopPackets  []string `toml:"stop_packets" json:"stopPackets"`
 }
@@ -93,10 +93,10 @@ func DefaultConfig() Config {
 	}
 }
 
-// Dirs sind die Ordner des Dienstes.
+// Dirs are the folders of the service.
 type Dirs struct {
-	Config string // Einstellungen
-	Data   string // Spool und Protokoll
+	Config string // settings
+	Data   string // spool and log
 }
 
 func DefaultDirs() (Dirs, error) {
@@ -115,8 +115,8 @@ func (d Dirs) ConfigFile() string { return filepath.Join(d.Config, "config.toml"
 func (d Dirs) Spool() string      { return filepath.Join(d.Data, "spool") }
 func (d Dirs) LogFile() string    { return filepath.Join(d.Data, "quickdocscan.log") }
 
-// LoadConfig liest die Einstellungen. Fehlt die Datei, legt es sie mit
-// den Standardwerten an.
+// LoadConfig reads the settings. If the file is missing, it creates it
+// with the default values.
 func LoadConfig(path string) (Config, error) {
 	cfg := DefaultConfig()
 	b, err := os.ReadFile(path)
@@ -171,10 +171,9 @@ func CheckLanguage(value string) error {
 	return nil
 }
 
-// CheckTargetDir lässt nur absolute Ordner auf einem lokalen Laufwerk zu.
-// Netzwerkpfade (\\server\freigabe) und Adressen sind ausgeschlossen: Der
-// Pfad geht an den Explorer, und ein fremder Server soll weder Scans
-// bekommen noch eine Anmeldung auslösen.
+// CheckTargetDir accepts only absolute folders on a local drive. It
+// rejects network paths (\\server\share) and URLs. Windows logs in to
+// the server of a network path when it opens the path.
 func CheckTargetDir(dir string) error {
 	switch {
 	case dir == "":

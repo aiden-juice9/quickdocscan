@@ -1,11 +1,11 @@
 //go:build !windows
 
-// Package tray zeigt das Programm im Infobereich der Taskleiste.
+// Package tray shows the program in the notification area of the taskbar.
 package tray
 
 import "context"
 
-// Item ist ein Eintrag im Menü des Symbols.
+// Item is an entry in the menu of the icon.
 type Item struct {
 	Label     string
 	Default   bool
@@ -13,14 +13,14 @@ type Item struct {
 	Do        func()
 }
 
-// Options beschreibt das Symbol.
+// Options describes the icon.
 type Options struct {
 	Tip     string
 	OnClick func()
 	Items   func() []Item
 }
 
-// Run gibt es nur unter Windows. Hier wartet es, bis ctx endet.
+// Run shows an icon only on Windows. Here it waits until ctx ends.
 func Run(ctx context.Context, o Options) error {
 	<-ctx.Done()
 	return nil

@@ -94,16 +94,16 @@ async function post(url, body) {
   });
   if (!res.ok) {
     let text = t("error.generic");
-    try { text = (await res.json()).error || text; } catch (e) { /* kein JSON */ }
+    try { text = (await res.json()).error || text; } catch (e) { /* not JSON */ }
     toast(text, "error");
     return false;
   }
   return true;
 }
 
-// Einblenden und Ausblenden von Schublade, Vollansicht und Meldung.
-// Beim Ausblenden läuft erst die Animation der Klasse "closing" (style.css),
-// danach verschwindet das Element. Die Dauer passt zu den Keyframes dort.
+// Showing and hiding of the drawer, the lightbox and the toast.
+// On hide the animation of the class "closing" (style.css) runs first,
+// then the element disappears. The duration matches the keyframes there.
 const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 const hideTimers = new WeakMap();
 function show(node) {
@@ -124,7 +124,7 @@ function hide(node) {
 let toastTimer = 0;
 function toast(text, level) {
   const el = $("toast");
-  el.hidden = true; // Animation neu starten, falls schon eine Meldung steht
+  el.hidden = true; // restarts the animation if a message is already shown
   el.textContent = text;
   el.className = "toast" + (level === "error" ? " error" : "");
   void el.offsetWidth;
@@ -140,7 +140,7 @@ function el(tag, cls, text) {
   return e;
 }
 
-// Symbol aus dem Sprite in index.html.
+// Icon from the sprite in index.html.
 const SVG = "http://www.w3.org/2000/svg";
 function icon(name) {
   const svg = document.createElementNS(SVG, "svg");
@@ -152,7 +152,7 @@ function icon(name) {
   return svg;
 }
 
-// Knopf mit Symbol und Beschriftung. Die Beschriftung steht in .lbl.
+// Button with icon and label. The label is in .lbl.
 function button(cls, symbol, text) {
   const b = el("button", cls);
   b.type = "button";
@@ -166,7 +166,7 @@ function size(bytes) {
   return kbFormat.format(Math.max(1, Math.round(bytes / 1024)));
 }
 
-// ---------- Kopfzeile ----------
+// ---------- Header bar ----------
 
 function renderDevice() {
   const d = state.device;
@@ -187,10 +187,10 @@ function renderDevice() {
   }
 }
 
-// ---------- Dokumente ----------
+// ---------- Documents ----------
 
-// Angaben unter dem Namen als schlichte Textzeile: [Text, Art].
-// Die Art färbt den Text und setzt bei Zuständen einen Punkt davor (style.css, .fact).
+// Facts below the name as a plain line of text: [text, kind].
+// The kind colours the text and puts a dot before states (style.css, .fact).
 function metaParts(doc) {
   const parts = stateParts(doc);
   // Append mode: the document is open, the next scan adds its pages to it.
@@ -252,7 +252,7 @@ function openLightbox(doc, page) {
   show($("lightbox"));
 }
 
-// order zählt die Seiten, die in diesem Durchlauf neu dazukommen (gestaffelter Einflug).
+// order counts the pages added in this pass (staggered entry animation).
 function renderPage(doc, page, node, order) {
   const sig = JSON.stringify([page, doc.state, lang]);
   if (node && node.dataset.sig === sig) return node;
@@ -322,9 +322,9 @@ function renderPage(doc, page, node, order) {
   return fresh;
 }
 
-// Aufbau eines Dokuments:
-//   article.doc.<zustand>
-//     .doc-head > .doc-title (input.doc-name, .doc-meta), .doc-actions (Knöpfe)
+// Structure of a document:
+//   article.doc.<state>
+//     .doc-head > .doc-title (input.doc-name, .doc-meta), .doc-actions (buttons)
 //     .doc-progress
 //     .pages
 function renderDoc(doc, node, order) {
@@ -414,7 +414,7 @@ function renderDoc(doc, node, order) {
   const box = pick(".pages");
   const old = new Map([...box.children].map((c) => [c.dataset.id, c]));
   let prev = null;
-  let added = firstLoad ? -1 : 0; // beim ersten Laden fliegen nur die Dokumente ein
+  let added = firstLoad ? -1 : 0; // on the first load only the documents animate in
   for (const page of doc.pages) {
     const known = old.get(page.id);
     const pn = renderPage(doc, page, known, added);
@@ -448,7 +448,7 @@ function renderDocs() {
   $("empty").hidden = state.docs.length > 0;
 }
 
-// ---------- Einstellungen ----------
+// ---------- Settings ----------
 
 // fillSelect replaces the options of a select when sig has changed.
 // options is a list of [value, text]. The selected value is kept.
@@ -524,7 +524,7 @@ function saveConfig() {
   });
 }
 
-// ---------- Ablauf ----------
+// ---------- Control flow ----------
 
 let loading = false;
 let again = false;
@@ -558,7 +558,7 @@ async function refresh() {
       toast(state.notice.text, state.notice.level);
     }
   } catch (e) {
-    // Ein Fehler in der Darstellung ist kein Verbindungsproblem.
+    // An error while rendering is not a connection problem.
     console.error(e);
     $("status").className = "status disconnected";
     $("status-text").textContent = t("status.uiError", { message: e.message });

@@ -1,13 +1,13 @@
-// quickdocscan ist ein eigener Treiber und Scan-Dienst für den Epson DS-410.
+// Quickdocscan is a driver and scan service for the Epson DS-410.
 //
-//	quickdocscan            Fenster öffnen (startet den Dienst, falls nötig)
-//	quickdocscan run        Dienst im Hintergrund
-//	quickdocscan probe      Gerät abfragen und Tastenpakete anzeigen
-//	quickdocscan quit       laufenden Dienst beenden
-//	quickdocscan install    installieren: Startmenü, Autostart, „Installierte Apps“
-//	quickdocscan uninstall  wieder entfernen
+//	quickdocscan            open the window (starts the service if needed)
+//	quickdocscan run        run the service in the background
+//	quickdocscan probe      query the device and show button packets
+//	quickdocscan quit       stop the running service
+//	quickdocscan install    install: Start menu, autostart, "Installed apps"
+//	quickdocscan uninstall  remove it again
 //
-// Heißt die Programmdatei …Setup.exe, installiert ein Doppelklick sie.
+// A double click on a program file named …Setup.exe installs it.
 package main
 
 import (
@@ -71,7 +71,7 @@ func (o options) dirs() (app.Dirs, error) {
 	return app.DefaultDirs()
 }
 
-// passthrough sind die Schalter, die ein gestarteter Unterprozess erbt.
+// passthrough returns the flags a spawned child process inherits.
 func (o options) passthrough() []string {
 	var a []string
 	if o.data != "" {
@@ -133,9 +133,9 @@ func runDaemon(o options) error {
 		return err
 	}
 
-	// Der Port ist zugleich die Sperre gegen einen zweiten Dienst.
-	// Nach einem Neustart gibt Windows den Port manchmal erst nach einem
-	// Augenblick frei, deshalb ein paar Versuche.
+	// The port is also the lock against a second service. After a restart
+	// Windows sometimes releases the port a moment late. Listen is retried
+	// for up to 15 seconds.
 	ln, err := net.Listen("tcp", cfg.Listen)
 	for try := 0; err != nil && try < 30; try++ {
 		time.Sleep(500 * time.Millisecond)
@@ -175,8 +175,8 @@ func runDaemon(o options) error {
 	a.Quit = stop
 	if !o.noWindow {
 		a.ShowWindow = func() {
-			// Das vorgeladene Fenster einblenden kostet keinen
-			// Programmstart.
+			// Shows the preloaded window if there is one. Otherwise
+			// starts a window process.
 			if window.Show(cfg.Listen) {
 				return
 			}
@@ -196,8 +196,8 @@ func runDaemon(o options) error {
 			logger.Printf("HTTP-Server: %v", err)
 		}
 	}()
-	// Das Fenster unsichtbar vorladen. Beim ersten Scan oder Klick ist
-	// es dann sofort da.
+	// Preloads the window hidden. The first scan or click only has to
+	// show it.
 	if !o.noWindow && cfg.KeepWindowLoaded {
 		if err := spawn(append([]string{"ui", "-hidden"}, o.passthrough()...)...); err != nil {
 			logger.Printf("Fenster nicht vorgeladen: %v", err)
@@ -235,7 +235,7 @@ func runDaemon(o options) error {
 		}()
 	}
 	a.Run(ctx)
-	// Mit dem Dienst endet auch das Fenster, auch das vorgeladene.
+	// The window ends with the service, the preloaded one included.
 	window.Quit(cfg.Listen)
 	shutdown, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -244,8 +244,8 @@ func runDaemon(o options) error {
 	return nil
 }
 
-// quitService beendet den laufenden Dienst über seine Schnittstelle.
-// Läuft keiner, ist das kein Fehler.
+// quitService stops the running service through its API. It is not an
+// error if none is running.
 func quitService(o options) error {
 	dirs, err := o.dirs()
 	if err != nil {
@@ -259,7 +259,7 @@ func quitService(o options) error {
 	if err != nil {
 		return err
 	}
-	// Das Token geht nur an den eigenen Dienst.
+	// The token is sent only to the own service.
 	if _, genuine := check(cfg.Listen, token); !genuine {
 		return nil
 	}
@@ -281,7 +281,7 @@ func quitService(o options) error {
 	return nil
 }
 
-// rotate hebt ein großes Protokoll als .1 auf.
+// rotate renames a log larger than 5 MiB to .1.
 func rotate(path string) {
 	if st, err := os.Stat(path); err == nil && st.Size() > 5<<20 {
 		os.Rename(path, path+".1")
@@ -336,8 +336,8 @@ func check(addr, token string) (answered, genuine bool) {
 	return true, genuine
 }
 
-// windowBackground ist die Farbe des Fensters, bevor die Seite gezeichnet
-// ist. Sie muss zur Kopfzeile in web/style.css passen.
+// windowBackground is the colour of the window before the page is drawn.
+// It equals --bar, the colour of the header bar in web/style.css.
 const windowBackground = 0x070B16
 
 func runUI(o options) error {
@@ -375,8 +375,8 @@ func runUI(o options) error {
 			answered, genuine = check(cfg.Listen, token)
 		}
 	}
-	// Erst nach bestandener Prüfung geht das Token an den Port. Das
-	// Fenster übergibt es einmal und bekommt dafür ein Cookie.
+	// The token goes to the port only after the check has passed. The
+	// window hands it over once and receives a cookie in return.
 	url := "http://" + cfg.Listen + "/?t=" + token
 	err = window.Open(url, filepath.Join(dirs.Data, "webview"), window.Options{
 		Instance:   cfg.Listen,
@@ -387,7 +387,7 @@ func runUI(o options) error {
 		Texts:      windowTexts,
 	})
 	if err != nil && !o.hidden {
-		// Ohne WebView2 tut es der Standardbrowser.
+		// Without WebView2 the default browser opens the page.
 		return openURL(url)
 	}
 	return err

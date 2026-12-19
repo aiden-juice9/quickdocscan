@@ -1,4 +1,4 @@
-// Package tray zeigt das Programm im Infobereich der Taskleiste.
+// Package tray shows the program in the notification area of the taskbar.
 package tray
 
 import (
@@ -12,18 +12,18 @@ import (
 	"quickdocscan/internal/icon"
 )
 
-// Item ist ein Eintrag im Menü des Symbols.
+// Item is an entry in the menu of the icon.
 type Item struct {
 	Label     string
-	Default   bool // fett; dieselbe Aktion wie ein Linksklick
+	Default   bool // bold; the same action as a left click
 	Separator bool
 	Do        func()
 }
 
-// Options beschreibt das Symbol.
+// Options describes the icon.
 type Options struct {
-	Tip     string // Text beim Überfahren
-	OnClick func() // Linksklick
+	Tip     string // text shown on hover
+	OnClick func() // left click
 	// Items returns the menu for a right click. It is called each time
 	// the menu opens.
 	Items func() []Item
@@ -63,7 +63,7 @@ const (
 	wmClose     = 0x0010
 	wmLButtonUp = 0x0202
 	wmRButtonUp = 0x0205
-	wmTray      = 0x8000 + 1 // WM_APP + 1: Meldungen des Symbols
+	wmTray      = 0x8000 + 1 // WM_APP + 1: messages of the icon
 
 	nimAdd    = 0
 	nimDelete = 2
@@ -107,7 +107,7 @@ type message struct {
 	Pt      point
 }
 
-// notifyIconData ist NOTIFYICONDATAW.
+// notifyIconData is NOTIFYICONDATAW.
 type notifyIconData struct {
 	Size            uint32
 	Hwnd            uintptr
@@ -126,7 +126,7 @@ type notifyIconData struct {
 	BalloonIcon     uintptr
 }
 
-// Zustand des einen Symbols. Alles läuft auf dem Thread von Run.
+// State of the one icon. Everything runs on the thread of Run.
 var (
 	opts           Options
 	hwnd           uintptr
@@ -152,7 +152,7 @@ func add() {
 	procNotifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(d)))
 }
 
-// Run zeigt das Symbol, bis ctx endet.
+// Run shows the icon until ctx ends.
 func Run(ctx context.Context, o Options) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -169,7 +169,7 @@ func Run(ctx context.Context, o Options) error {
 	}
 	defer procDestroyIcon.Call(hicon)
 
-	// Ein unsichtbares Fenster nimmt die Meldungen des Symbols an.
+	// An invisible window receives the messages of the icon.
 	instance, _, _ := procGetModuleHandle.Call(0)
 	class := utf16("quickdocscan-tray")
 	wc := wndClassEx{WndProc: windows.NewCallback(wndProc), Instance: instance, ClassName: class}
@@ -180,8 +180,8 @@ func Run(ctx context.Context, o Options) error {
 	if hwnd == 0 {
 		return errors.New("tray: Fenster für das Symbol lässt sich nicht anlegen")
 	}
-	// Startet der Explorer neu, ist das Symbol weg. Er meldet sich dann
-	// mit dieser Nachricht.
+	// When Explorer restarts, the icon is gone. Explorer then sends this
+	// message.
 	id, _, _ := procRegisterMessage.Call(uintptr(unsafe.Pointer(utf16("TaskbarCreated"))))
 	taskbarCreated = uint32(id)
 	add()
@@ -256,8 +256,8 @@ func menu(h uintptr) {
 	}
 	var p point
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
-	// Ohne diese beiden Aufrufe bleibt das Menü stehen, wenn man
-	// daneben klickt.
+	// SetForegroundWindow before and WM_NULL after TrackPopupMenu make
+	// the menu close on a click beside it.
 	procSetForeground.Call(h)
 	cmd, _, _ := procTrackPopupMenu.Call(m, tpmRightButton|tpmNoNotify|tpmReturnCmd,
 		uintptr(p.X), uintptr(p.Y), 0, h, 0)

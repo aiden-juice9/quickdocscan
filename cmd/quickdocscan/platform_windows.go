@@ -26,10 +26,9 @@ func openDevice(cfg app.DeviceConfig) (esci2.Transport, error) {
 	return usbscan.Open(cfg.VendorID, cfg.ProductID)
 }
 
-// openPath öffnet einen Ordner im Explorer oder ein PDF mit dem
-// Standardprogramm. reveal zeigt die Datei stattdessen im Explorer.
-// Alles andere lehnt es ab: Die Shell würde sonst auch Programme,
-// Verknüpfungen oder Adressen starten.
+// openPath opens a folder in Explorer or a PDF with its default program.
+// reveal shows the file in Explorer instead. It rejects every other
+// path. ShellExecute starts programs, shortcuts and URLs as well.
 func openPath(path string, reveal bool) error {
 	if !filepath.IsAbs(path) || strings.HasPrefix(path, `\\`) {
 		return i18n.E("error.path.local", "path", path)
@@ -52,7 +51,7 @@ func openPath(path string, reveal bool) error {
 	return windows.ShellExecute(0, verb, file, nil, nil, windows.SW_SHOWNORMAL)
 }
 
-// openURL öffnet die eigene Oberfläche im Standardbrowser.
+// openURL opens the own interface in the default browser.
 func openURL(url string) error {
 	if !strings.HasPrefix(url, "http://127.0.0.1:") {
 		return fmt.Errorf("fremde Adresse %s", url)
@@ -62,15 +61,15 @@ func openURL(url string) error {
 	return windows.ShellExecute(0, verb, file, nil, nil, windows.SW_SHOWNORMAL)
 }
 
-// spawn startet das eigene Programm losgelöst vom aktuellen Prozess.
+// spawn starts the own program detached from the current process.
 func spawn(args ...string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	cmd := exec.Command(exe, args...)
-	// Ohne Konsole und unabhängig vom Starter. Kein HideWindow: Das
-	// würde dem Fensterprozess das erste Einblenden verbieten.
+	// No console and independent of the parent. HideWindow is not set:
+	// with it the first ShowWindow call of the child hides the window.
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP,
 	}
@@ -80,7 +79,7 @@ func spawn(args ...string) error {
 	return cmd.Process.Release()
 }
 
-// probe fragt das Gerät ab und zeigt, was es beim Tastendruck meldet.
+// probe queries the device and shows what it reports on a button press.
 func probe(args []string) error {
 	fs := flag.NewFlagSet("probe", flag.ExitOnError)
 	seconds := fs.Int("seconds", 30, "so lange auf Tastenpakete warten")
@@ -130,8 +129,8 @@ func probe(args []string) error {
 	st, err := sc.Status()
 	show("STAT", st.Raw, err)
 
-	// Nimmt das Gerät die Parameter an, mit denen der Dienst scannt?
-	// Ohne TRDT bewegt sich dabei nichts.
+	// Checks whether the device accepts the parameters the service scans
+	// with. Without TRDT nothing moves.
 	cfg := app.DefaultConfig()
 	for _, duplex := range []bool{true, false} {
 		p := cfg.Scan.Params()

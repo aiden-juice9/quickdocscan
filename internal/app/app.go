@@ -1,6 +1,6 @@
-// Package app ist der Dienst: Er wartet auf Tasten am Scanner, zieht den
-// Stapel ein, erkennt Text, sortiert leere Seiten aus, trennt Dokumente
-// und schreibt die PDFs in den Zielordner.
+// Package app is the service: it waits for the buttons on the scanner,
+// feeds the stack, recognises text, drops blank pages, separates documents
+// and writes the PDFs to the target folder.
 package app
 
 import (
@@ -26,19 +26,19 @@ import (
 	"quickdocscan/internal/sim"
 )
 
-// DeviceState ist der Zustand des Scanners, wie ihn die Oberfläche zeigt.
+// DeviceState is the state of the scanner as the interface shows it.
 type DeviceState struct {
 	State      string `json:"state"` // disconnected, idle, scanning
 	Model      string `json:"model"`
 	Serial     string `json:"serial"`
 	Simulated  bool   `json:"simulated"`
 	SimSheets  int    `json:"simSheets"`
-	LastPacket string `json:"lastPacket"` // letztes Tastenpaket in Hex
-	Buttons    bool   `json:"buttons"`    // Tasten am Gerät werden gemeldet
+	LastPacket string `json:"lastPacket"` // last button packet in hex
+	Buttons    bool   `json:"buttons"`    // the buttons on the device are reported
 
-	// Nachlege-Modus: An AppendDoc hängt der nächste Scan an. AppendUntil
-	// ist das Ende der Frist. Der Nullwert heißt: offen, bis der Nutzer
-	// abschließt.
+	// Append mode: the next scan appends to AppendDoc. AppendUntil is the
+	// deadline. The zero value means: open until the user finishes the
+	// document.
 	AppendDoc   string    `json:"appendDoc"`
 	AppendUntil time.Time `json:"appendUntil"`
 }
@@ -54,7 +54,7 @@ type Notice struct {
 	msg i18n.Msg
 }
 
-// Opener stellt die Verbindung zum Gerät her.
+// Opener opens the connection to the device.
 type Opener func(cfg DeviceConfig) (esci2.Transport, error)
 
 type App struct {
@@ -67,29 +67,28 @@ type App struct {
 	open  Opener
 	sim   *sim.Device
 
-	// ShowWindow öffnet das Fenster, wenn ein Scan beginnt.
+	// ShowWindow opens the window when a scan starts.
 	ShowWindow func()
-	// Quit beendet den Dienst. Die Schnittstelle bietet das an, wenn es
-	// gesetzt ist.
+	// Quit stops the service. The API offers this when it is set.
 	Quit func()
-	// TracePackets schreibt jede Protokollnachricht ins Protokoll.
+	// TracePackets writes every protocol message to the log.
 	TracePackets bool
 
 	mu      sync.Mutex
 	cfg     Config
 	dev     DeviceState
 	notice  Notice
-	cancel  context.CancelFunc // bricht den laufenden Scan ab
+	cancel  context.CancelFunc // cancels the running scan
 	waits   map[string]*sync.WaitGroup
-	taken   map[string]bool // vergebene, noch nicht geschriebene Dateinamen
+	taken   map[string]bool // file names that are assigned but not yet written
 	timers  map[string]*time.Timer
 	scanReq chan struct{}
 
-	scanDoc     string      // Dokument, in das gerade gescannt wird
-	appendTimer *time.Timer // beendet die Frist zum Nachlegen
-	appendGen   int         // zählt die Fristen, damit ein alter Timer nichts schließt
+	scanDoc     string      // document the running scan adds pages to
+	appendTimer *time.Timer // ends the append deadline
+	appendGen   int         // number of the current append deadline
 
-	sem chan struct{} // begrenzt die gleichzeitige Seitenverarbeitung
+	sem chan struct{} // limits the number of pages processed at once
 	// upright is the rotation of the last page whose rotation the text
 	// settled.
 	upright atomic.Int32
@@ -139,7 +138,7 @@ func (a *App) Config() Config {
 	return a.cfg
 }
 
-// SetConfig übernimmt neue Einstellungen und speichert sie.
+// SetConfig applies new settings and saves them.
 func (a *App) SetConfig(cfg Config) error {
 	if err := cfg.Validate(); err != nil {
 		return err
@@ -148,7 +147,7 @@ func (a *App) SetConfig(cfg Config) error {
 		return i18n.E("error.target.create", "dir", cfg.TargetDir, "error", err)
 	}
 	a.mu.Lock()
-	// Diese Werte ändert die Oberfläche nicht.
+	// The interface does not change these values.
 	cfg.Listen, cfg.Device = a.cfg.Listen, a.cfg.Device
 	a.cfg = cfg
 	a.mu.Unlock()
@@ -196,9 +195,9 @@ func (a *App) notify(level string, m i18n.Msg) {
 	a.hub.Notify()
 }
 
-// ---------- Gerät ----------
+// ---------- Device ----------
 
-// Run hält die Verbindung zum Scanner, bis ctx endet.
+// Run keeps the connection to the scanner until ctx ends.
 func (a *App) Run(ctx context.Context) {
 	go func() {
 		t := time.NewTicker(6 * time.Hour)
@@ -249,7 +248,7 @@ func lockRetry(ctx context.Context, sc *esci2.Scanner) error {
 		if err = sc.Lock(); err == nil || !errors.Is(err, esci2.ErrBusy) {
 			return err
 		}
-		// Das Gerät wacht aus dem Ruhezustand auf.
+		// The device is waking up from sleep.
 		sleep(ctx, 500*time.Millisecond)
 	}
 	return err
@@ -320,10 +319,10 @@ func (a *App) serve(ctx context.Context, t esci2.Transport) error {
 	}
 	startReader()
 
-	// Das Gerät hebt Tastendrücke auf, solange niemand sie abholt. Was
-	// in der ersten halben Sekunde kommt, stammt aus der Zeit vor dem
-	// Start und löst keinen Scan aus.
-	// Der Simulator kennt keine alten Tastendrücke.
+	// The device keeps button presses until someone fetches them. What
+	// arrives in the first half second dates from before the start and
+	// triggers no scan.
+	// The simulator has no old button presses.
 	if a.sim == nil {
 		stale := time.After(500 * time.Millisecond)
 	drain:
@@ -344,7 +343,8 @@ func (a *App) serve(ctx context.Context, t esci2.Transport) error {
 		case <-ctx.Done():
 			return nil
 		case err := <-readerErr:
-			// Ist nur der Ereigniskanal gestört oder das Gerät weg?
+			// Checks whether only the event channel fails or the device
+			// is gone.
 			if lerr := lockRetry(ctx, sc); lerr != nil {
 				return fmt.Errorf("Gerät nicht mehr erreichbar: %w", err)
 			}
@@ -368,8 +368,8 @@ func (a *App) serve(ctx context.Context, t esci2.Transport) error {
 					return err
 				}
 			case "stop":
-				// Außerhalb eines Scans schließt die rote Taste das
-				// offene Dokument ab.
+				// Outside a scan the red button finishes the open
+				// document.
 				a.FinishAppend()
 			}
 		case <-a.scanReq:
@@ -380,7 +380,7 @@ func (a *App) serve(ctx context.Context, t esci2.Transport) error {
 	}
 }
 
-// classify ordnet ein Tastenpaket ein: start, stop oder unknown.
+// classify sorts a button packet into start, stop or unknown.
 func (a *App) classify(pkt []byte) string {
 	h := hex.EncodeToString(pkt)
 	a.setDevice(func(d *DeviceState) { d.LastPacket = h })
@@ -403,7 +403,7 @@ func (a *App) classify(pkt []byte) string {
 	return "unknown"
 }
 
-// RequestScan startet einen Scan aus der Oberfläche.
+// RequestScan starts a scan from the interface.
 func (a *App) RequestScan() error {
 	if a.Device().State != "idle" {
 		return i18n.E("error.scanner.busy")
@@ -415,7 +415,7 @@ func (a *App) RequestScan() error {
 	return nil
 }
 
-// StopScan bricht den laufenden Scan ab.
+// StopScan cancels the running scan.
 func (a *App) StopScan() {
 	a.mu.Lock()
 	c := a.cancel
@@ -427,10 +427,10 @@ func (a *App) StopScan() {
 
 func (a *App) params() esci2.Params { return a.Config().Scan.Params() }
 
-// ---------- Nachlegen ----------
+// ---------- Append mode ----------
 
-// openAppend hält ein Dokument nach dem Scan offen. Der nächste Scan
-// hängt seine Seiten daran an, statt ein neues Dokument zu beginnen.
+// openAppend keeps a document open after the scan. The next scan appends
+// its pages to it and starts no new document.
 func (a *App) openAppend(docID string) {
 	secs := a.Config().Pages.AppendSeconds
 	if secs == 0 {
@@ -453,12 +453,12 @@ func (a *App) openAppend(docID string) {
 	a.hub.Notify()
 }
 
-// FinishAppend schließt das offene Dokument ab. Der nächste Scan beginnt
-// ein neues.
+// FinishAppend finishes the open document. The next scan starts a new
+// one.
 func (a *App) FinishAppend() { a.closeAppend(0) }
 
-// closeAppend beendet die Frist. gen 0 beendet jede, sonst nur die mit
-// dieser Nummer.
+// closeAppend ends the deadline. gen 0 ends any deadline, another value
+// only the one with this number.
 func (a *App) closeAppend(gen int) {
 	a.mu.Lock()
 	if a.dev.AppendDoc == "" || (gen != 0 && gen != a.appendGen) {
@@ -474,8 +474,8 @@ func (a *App) closeAppend(gen int) {
 	a.hub.Notify()
 }
 
-// takeAppend liefert das Dokument, an das ein neuer Scan anhängt, wenn
-// eins offen ist und zur Auflösung passt.
+// takeAppend returns the document a new scan appends to, if one is open
+// and has the same resolution.
 func (a *App) takeAppend(dpi int) (Doc, bool) {
 	a.mu.Lock()
 	id, until := a.dev.AppendDoc, a.dev.AppendUntil
@@ -490,8 +490,8 @@ func (a *App) takeAppend(dpi int) (Doc, bool) {
 	return d, true
 }
 
-// moveAppend überträgt die Frist auf ein anderes Dokument, zum Beispiel
-// auf das letzte nach dem Teilen an einem Trennblatt.
+// moveAppend transfers the deadline to another document, for example to
+// the last one after a split at a separator sheet.
 func (a *App) moveAppend(from, to string) {
 	a.mu.Lock()
 	moved := a.dev.AppendDoc == from
@@ -510,7 +510,7 @@ func (a *App) scanning(docID string) bool {
 	return a.scanDoc == docID
 }
 
-// Params übersetzt die Einstellungen in Scanparameter.
+// Params translates the settings into scan parameters.
 func (c ScanConfig) Params() esci2.Params {
 	p := esci2.Params{
 		Duplex: c.Duplex, Mode: esci2.Color, DPI: c.DPI, JPEGQuality: c.JPEGQuality,
@@ -522,8 +522,8 @@ func (c ScanConfig) Params() esci2.Params {
 	return p
 }
 
-// runScan zieht einen Stapel ein. Ein Rückgabefehler heißt: Die
-// Verbindung ist gestört und muss neu aufgebaut werden.
+// runScan feeds a stack. A returned error means: the connection is
+// broken and has to be set up again.
 func (a *App) runScan(ctx context.Context, sc *esci2.Scanner, info esci2.Info, caps esci2.Caps, events <-chan []byte, source string) error {
 	began := time.Now()
 	if err := lockRetry(ctx, sc); err != nil {
@@ -548,8 +548,8 @@ func (a *App) runScan(ctx context.Context, sc *esci2.Scanner, info esci2.Info, c
 	if !caps.Duplex {
 		params.Duplex = false
 	}
-	// Nachlege-Modus: Ist das letzte Dokument noch offen, kommen die
-	// Seiten dort hinten dran.
+	// Append mode: if the last document is still open, the pages are
+	// appended to it.
 	sheet, appended := 0, false
 	var docID string
 	if prev, ok := a.takeAppend(params.DPI); ok {
@@ -558,8 +558,8 @@ func (a *App) runScan(ctx context.Context, sc *esci2.Scanner, info esci2.Info, c
 			sheet = max(sheet, p.Sheet)
 		}
 		a.mu.Lock()
-		// Auf die Seiten des ersten Durchgangs wartet noch dessen
-		// Abschluss. Die neuen bekommen eine eigene Gruppe.
+		// The finalize call of the first pass still waits for its
+		// pages. The new pages get a group of their own.
 		a.waits[docID] = &sync.WaitGroup{}
 		a.scanDoc = docID
 		a.mu.Unlock()
@@ -587,7 +587,7 @@ func (a *App) runScan(ctx context.Context, sc *esci2.Scanner, info esci2.Info, c
 		go a.ShowWindow()
 	}
 
-	// Die Stopp-Taste kann auch als eigenes Paket kommen.
+	// The stop button can also arrive as a packet of its own.
 	done := make(chan struct{})
 	go func() {
 		for {
@@ -650,8 +650,8 @@ func (a *App) runScan(ctx context.Context, sc *esci2.Scanner, info esci2.Info, c
 	a.mu.Lock()
 	a.scanDoc = ""
 	a.mu.Unlock()
-	// Nach einem Stopp oder einem Verbindungsfehler ist das Dokument
-	// abgeschlossen. Nach einem Papierstau kann es weitergehen.
+	// After a stop or a connection error the document is finished. After
+	// a paper jam it stays open for more pages.
 	if scanErr == nil && outcome != esci2.Cancelled && (count > 0 || appended) {
 		a.openAppend(doc.ID)
 	}
@@ -662,7 +662,7 @@ func (a *App) runScan(ctx context.Context, sc *esci2.Scanner, info esci2.Info, c
 	return unlockErr
 }
 
-// ---------- Seiten ----------
+// ---------- Pages ----------
 
 func (a *App) wait(docID string) *sync.WaitGroup {
 	a.mu.Lock()
@@ -675,8 +675,8 @@ func (a *App) wait(docID string) *sync.WaitGroup {
 	return wg
 }
 
-// enqueue verarbeitet eine Seite im Hintergrund: Vorschau, Tintenmessung,
-// Texterkennung, Leerseiten-Entscheidung.
+// enqueue processes a page in the background: thumbnail, ink measurement,
+// text recognition, blank page decision.
 func (a *App) enqueue(docID, pageID string) {
 	wg := a.wait(docID)
 	wg.Add(1)
@@ -728,8 +728,8 @@ func (a *App) process(docID, pageID string) {
 			a.log.Printf("Texterkennung %s/%s: %v", docID, pageID, err)
 			words = nil
 		}
-		// Auch ein leeres Ergebnis ablegen: Nach dem Drehen passen die
-		// alten Wortpositionen nicht mehr.
+		// An empty result is stored as well. It replaces the word
+		// positions from before a rotation.
 		a.store.SaveWords(docID, pageID, words)
 	}
 	if res.Thumb != nil {
@@ -747,9 +747,9 @@ func (a *App) process(docID, pageID string) {
 	for _, w := range words {
 		letters += len([]rune(w.Text))
 	}
-	// Leer ist eine Seite nur, wenn fast keine Tinte darauf ist UND die
-	// Texterkennung nichts findet. Ohne Texterkennung entscheidet die
-	// Tinte allein.
+	// A page is blank only if it carries almost no ink AND the text
+	// recognition finds nothing. Without text recognition the ink alone
+	// decides.
 	blank := res.Thumb != nil && res.Ink < cfg.Pages.BlankInkPercent && letters < 3
 	a.store.Update(docID, func(d *Doc) error {
 		p := d.page(pageID)
@@ -762,8 +762,8 @@ func (a *App) process(docID, pageID string) {
 		}
 		p.Ready, p.Ink, p.Words, p.Blank = true, res.Ink, len(words), blank
 		p.Version++
-		// Nur beim ersten Durchlauf entscheidet der Dienst über das
-		// Aussortieren. Danach gilt, was der Nutzer eingestellt hat.
+		// Only the first run decides whether the page is dropped. Later
+		// runs keep what the user has set.
 		if firstRun && blank && cfg.Pages.DropBlank {
 			p.Removed = true
 		}
@@ -771,13 +771,13 @@ func (a *App) process(docID, pageID string) {
 	})
 }
 
-// finalize läuft nach dem Scan: warten, bis alle Seiten verarbeitet
-// sind, an Trennblättern teilen, PDFs schreiben.
+// finalize runs after the scan: it waits until all pages are processed,
+// splits at separator sheets and writes the PDFs.
 func (a *App) finalize(docID string, pages *sync.WaitGroup) {
 	pages.Wait()
 	if a.scanning(docID) {
-		// Ein weiterer Durchgang hängt gerade Seiten an. Er schließt
-		// das Dokument selbst ab.
+		// Another pass is appending pages. It finalizes the document
+		// itself.
 		return
 	}
 
@@ -849,9 +849,9 @@ func (a *App) alignPages(docID string) bool {
 	return len(turned) > 0
 }
 
-// splitAtSeparators teilt ein Dokument an Blättern, die auf allen Seiten
-// leer sind. Das Trennblatt selbst bleibt als aussortierte Seite beim
-// vorderen Dokument.
+// splitAtSeparators splits a document at sheets that are blank on all
+// sides. The separator sheet itself stays with the front document as a
+// dropped page.
 func (a *App) splitAtSeparators(docID string) []string {
 	ids := []string{docID}
 	cur := docID
@@ -875,8 +875,8 @@ func (a *App) splitAtSeparators(docID string) []string {
 			if blankSheet[p.Sheet] {
 				continue
 			}
-			// Erste Inhaltsseite nach einem Trennblatt, vor dem schon
-			// Inhalt lag.
+			// First page with content after a separator sheet that
+			// itself follows content.
 			if content && i > 0 && blankSheet[d.Pages[i-1].Sheet] {
 				cut = i
 				break
@@ -896,7 +896,7 @@ func (a *App) splitAtSeparators(docID string) []string {
 	}
 }
 
-// writeDoc schreibt das PDF eines Dokuments neu.
+// writeDoc rewrites the PDF of a document.
 func (a *App) writeDoc(docID string) {
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
@@ -927,7 +927,7 @@ func (a *App) writeDoc(docID string) {
 	}
 
 	if len(pages) == 0 {
-		// Nichts übrig: Ein früher geschriebenes PDF verschwindet.
+		// Nothing left: a PDF written earlier is deleted.
 		if d.Path != "" {
 			os.Remove(d.Path)
 		}
@@ -963,16 +963,16 @@ func (a *App) writeDoc(docID string) {
 		fail(err)
 		return
 	}
-	// Erst vollständig unter einem Namen schreiben, den OneDrive nicht
-	// hochlädt, dann umbenennen. So sieht niemand ein halbes PDF.
+	// Writes the complete file under a .tmp name, which OneDrive does not
+	// upload, then renames it.
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
 		fail(err)
 		return
 	}
-	// Hat ein anderes Programm das alte PDF gerade offen, scheitert das
-	// Ersetzen. Kurz warten hilft, wenn nur OneDrive oder ein Virenscanner
-	// hineinschaut. Ein PDF-Betrachter hält die Datei länger fest.
+	// Replacing fails while another program has the old PDF open. OneDrive
+	// and virus scanners release it within moments, a PDF viewer holds it
+	// longer. Rename is retried for two seconds.
 	var renameErr error
 	for try := 0; try < 10; try++ {
 		if renameErr = os.Rename(tmp, path); renameErr == nil {
@@ -987,7 +987,7 @@ func (a *App) writeDoc(docID string) {
 	}
 	a.store.Update(docID, func(d *Doc) error {
 		d.Name, d.Path, d.Bytes, d.Error = name, path, int64(buf.Len()), ""
-		// Läuft schon der nächste Durchgang, bleibt der Zustand stehen.
+		// While the next pass is running, the state stays as it is.
 		if d.State != StateScanning {
 			d.State = StateSaved
 		}
@@ -996,7 +996,7 @@ func (a *App) writeDoc(docID string) {
 	a.log.Printf("PDF geschrieben: %s (%d Seiten, %d kB)", path, len(pages), buf.Len()/1024)
 }
 
-// scheduleWrite schreibt das PDF kurz nach der letzten Änderung neu.
+// scheduleWrite rewrites the PDF shortly after the last change.
 func (a *App) scheduleWrite(docID string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

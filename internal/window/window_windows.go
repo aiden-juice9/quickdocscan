@@ -1,14 +1,14 @@
 //go:build windows
 
-// Package window zeigt die Oberfläche in einem eigenen Fenster (WebView2).
+// Package window shows the interface in a window of its own (WebView2).
 //
-// Das Fenster hat keine Titelleiste von Windows. Die Kopfzeile der Seite
-// übernimmt deren Aufgaben: Sie verschiebt das Fenster und trägt die
-// Knöpfe zum Minimieren, Maximieren und Schließen (web/window.js).
+// The window has no Windows title bar. The header bar of the page takes
+// over its tasks: it moves the window and carries the buttons to
+// minimise, maximise and close it (web/window.js).
 //
-// Damit das Fenster ohne Wartezeit erscheint, lässt es sich unsichtbar
-// vorladen (Options.Hidden) und bleibt nach dem Schließen geladen
-// (Options.KeepLoaded). Ein zweiter Aufruf blendet es dann nur ein.
+// The window can be preloaded hidden (Options.Hidden) and stays loaded
+// after it is closed (Options.KeepLoaded). A second call then only shows
+// it.
 package window
 
 import (
@@ -29,24 +29,24 @@ import (
 
 const title = "Quick Document Scan"
 
-// Options steuert, wie das Fenster startet.
+// Options controls how the window starts.
 type Options struct {
-	// Instance unterscheidet mehrere Dienste auf einem Rechner, zum
-	// Beispiel die Adresse, auf der der Dienst lauscht.
+	// Instance distinguishes several services on one machine, for
+	// example the address the service listens on.
 	Instance string
-	// Hidden lädt das Fenster, ohne es zu zeigen.
+	// Hidden loads the window without showing it.
 	Hidden bool
-	// KeepLoaded versteckt das Fenster beim Schließen, statt es zu
-	// beenden. Das nächste Öffnen dauert dann keine Ladezeit.
+	// KeepLoaded hides the window on close and does not end it. The
+	// next open then only shows it.
 	KeepLoaded bool
-	// Background ist die Farbe des leeren Fensters (0xRRGGBB), bis die
-	// Seite gezeichnet ist.
+	// Background is the colour of the empty window (0xRRGGBB) until the
+	// page is drawn.
 	Background uint32
-	// Alive prüft, ob unter der Adresse der eigene Dienst antwortet.
-	// answered: Dort lauscht etwas. genuine: Es ist der eigene Dienst.
-	// Das Fenster fragt jede Sekunde. Antwortet der Dienst nicht mehr
-	// oder ein fremdes Programm, ersetzt es die Seite durch einen
-	// Hinweis. So schickt es sein Zugriffs-Cookie an niemanden sonst.
+	// Alive checks whether the own service answers at the address.
+	// answered: something listens there. genuine: it is the own service.
+	// The window asks every second. If the service stops answering or a
+	// foreign program answers, it replaces the page with a notice. The
+	// notice sends no requests and so no access cookie.
 	Alive func() (answered, genuine bool)
 	// Texts returns the texts the window shows outside the page. It is
 	// called each time such a text is needed.
@@ -124,8 +124,8 @@ const (
 	wmNCLButtonDown = 0x00A1
 	wmMoving        = 0x0216
 	wmApp           = 0x8000
-	wmOnline        = wmApp + 1 // wparam 1: Dienst ist da, 0: Dienst fehlt
-	wmPickFolder    = wmApp + 2 // Ordnerdialog zeigen
+	wmOnline        = wmApp + 1 // wparam 1: the service answers, 0: it does not
+	wmPickFolder    = wmApp + 2 // show the folder dialog
 
 	wsOverlappedWindow = 0x00CF0000
 
@@ -139,7 +139,7 @@ const (
 	swRestore  = 9
 
 	swpFrameChanged = 0x0020
-	swpNoMoveSizeZ  = 0x0001 | 0x0002 | 0x0004 | 0x0010 // Größe, Lage, Reihenfolge, Aktivierung bleiben
+	swpNoMoveSizeZ  = 0x0001 | 0x0002 | 0x0004 | 0x0010 // size, position, order and activation stay
 
 	smCYSizeFrame    = 33
 	smCXPaddedBorder = 92
@@ -155,7 +155,7 @@ const (
 	minHeight         = 520
 )
 
-// ErrNoRuntime heißt: Die WebView2-Laufzeit fehlt.
+// ErrNoRuntime means: the WebView2 runtime is missing.
 var ErrNoRuntime = errors.New("window: WebView2-Laufzeit nicht gefunden")
 
 type rect struct{ Left, Top, Right, Bottom int32 }
@@ -189,7 +189,7 @@ type message struct {
 	Pt      point
 }
 
-// Zustand des einen Fensters. Alles läuft auf dem Fenster-Thread.
+// State of the one window. Everything runs on the window thread.
 var (
 	browser    *edge.Chromium
 	hwnd       uintptr
@@ -197,7 +197,7 @@ var (
 	msgShow    uint32
 	msgQuit    uint32
 	pageURL    string
-	pickStart  string // Ordner, in dem der Ordnerdialog beginnt
+	pickStart  string // folder in which the folder dialog starts
 	online     = true
 	background uint32
 	textsFn    func() Texts
@@ -207,8 +207,8 @@ var (
 
 func utf16(s string) *uint16 { p, _ := windows.UTF16PtrFromString(s); return p }
 
-// className ist je Dienst eindeutig, damit ein zweiter Aufruf das
-// richtige Fenster findet.
+// className returns the window class name of a service. It is unique per
+// service. Show and Quit find the window by it.
 func className(instance string) string {
 	clean := strings.Map(func(r rune) rune {
 		if r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
@@ -219,22 +219,22 @@ func className(instance string) string {
 	return "quickdocscan-" + clean
 }
 
-// Show blendet das laufende Fenster eines Dienstes ein. Es meldet, ob es
-// eins gefunden hat.
+// Show brings up the running window of a service. It reports whether it
+// found one.
 func Show(instance string) bool {
 	h, _, _ := procFindWindow.Call(uintptr(unsafe.Pointer(utf16(className(instance)))), 0)
 	if h == 0 {
 		return false
 	}
 	msgID, _, _ := procRegisterMessage.Call(uintptr(unsafe.Pointer(utf16("quickdocscan-zeigen"))))
-	// Das Fenster holt sich selbst nach vorn. Windows erlaubt das nur,
-	// wenn der Aufrufer es freigibt.
+	// The window brings itself to the foreground. Windows permits that
+	// only if the caller allows it.
 	procAllowForeground.Call(^uintptr(0))
 	procPostMessage.Call(h, msgID, 0, 0)
 	return true
 }
 
-// Quit beendet das laufende Fenster eines Dienstes, auch ein vorgeladenes.
+// Quit ends the running window of a service, a preloaded one included.
 func Quit(instance string) {
 	h, _, _ := procFindWindow.Call(uintptr(unsafe.Pointer(utf16(className(instance)))), 0)
 	if h == 0 {
@@ -244,9 +244,9 @@ func Quit(instance string) {
 	procPostMessage.Call(h, msgID, 0, 0)
 }
 
-// Open zeigt url in einem Fenster und kehrt zurück, wenn es beendet
-// wird. Läuft schon ein Fenster für diesen Dienst, blendet der Aufruf es
-// ein und kehrt sofort zurück.
+// Open shows url in a window and returns when the window ends. If a
+// window for this service is already running, the call shows it and
+// returns at once.
 func Open(url, dataDir string, o Options) error {
 	class := className(o.Instance)
 	msgID, _, _ := procRegisterMessage.Call(uintptr(unsafe.Pointer(utf16("quickdocscan-zeigen"))))
@@ -263,7 +263,7 @@ func Open(url, dataDir string, o Options) error {
 			if Show(o.Instance) {
 				return nil
 			}
-			time.Sleep(100 * time.Millisecond) // das andere Fenster startet gerade
+			time.Sleep(100 * time.Millisecond) // the other window is just starting
 		}
 		return errors.New("window: laufendes Fenster nicht gefunden")
 	}
@@ -277,7 +277,7 @@ func Open(url, dataDir string, o Options) error {
 
 	instance, _, _ := procGetModuleHandle.Call(0)
 	cursor, _, _ := procLoadCursor.Call(0, idcArrow)
-	// Großes Symbol für Alt+Tab, kleines für die Taskleiste.
+	// Large icon for Alt+Tab, small one for the taskbar.
 	const smCxIcon, smCxSmIcon = 11, 49
 	large, _, _ := procGetMetrics.Call(smCxIcon)
 	small, _, _ := procGetMetrics.Call(smCxSmIcon)
@@ -286,7 +286,7 @@ func Open(url, dataDir string, o Options) error {
 		iconLarge, _, _ = procLoadIcon.Call(0, idiApplication)
 		iconSmall = iconLarge
 	}
-	// COLORREF ist 0x00BBGGRR.
+	// COLORREF is 0x00BBGGRR.
 	bg := o.Background
 	brush, _, _ := procCreateSolidBrush.Call(uintptr(bg>>16&0xFF | bg&0xFF00 | bg&0xFF<<16))
 	wc := wndClassEx{
@@ -297,8 +297,8 @@ func Open(url, dataDir string, o Options) error {
 	wc.Size = uint32(unsafe.Sizeof(wc))
 	procRegisterClass.Call(uintptr(unsafe.Pointer(&wc)))
 
-	// Mittig in den Arbeitsbereich des Hauptbildschirms, nie größer als
-	// dieser.
+	// Centred in the work area of the primary monitor and never larger
+	// than it.
 	dpi, _, _ := procGetDpiForSystem.Call()
 	if dpi == 0 {
 		dpi = 96
@@ -317,14 +317,14 @@ func Open(url, dataDir string, o Options) error {
 	if hwnd == 0 {
 		return errors.New("window: Fenster lässt sich nicht anlegen")
 	}
-	// Den Rahmen neu berechnen lassen, jetzt ohne Titelleiste.
+	// Makes Windows recalculate the frame without the title bar.
 	procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, swpFrameChanged|swpNoMoveSizeZ)
-	// Der erste ShowWindow-Aufruf eines Prozesses folgt den Vorgaben
-	// des Starters und nicht dem Aufrufer. Dieser Aufruf verbraucht
-	// das, damit das spätere Einblenden sicher wirkt.
+	// The first ShowWindow call of a process follows the settings of
+	// the parent process and not the caller. This call uses that one
+	// up; later calls take effect as given.
 	procShowWindow.Call(hwnd, swHide)
 	if !o.Hidden {
-		// Sofort zeigen: Die leere Fläche hat schon die Farbe der Seite.
+		// Shows the window at once. The empty area has the colour of the page.
 		procShowWindow.Call(hwnd, swShow)
 		procUpdateWindow.Call(hwnd)
 		procSetForeground.Call(hwnd)
@@ -350,7 +350,7 @@ func Open(url, dataDir string, o Options) error {
 	if c2 := b.GetController().GetICoreWebView2Controller2(); c2 != nil {
 		c2.PutDefaultBackgroundColor(edge.COREWEBVIEW2_COLOR{A: 255, R: uint8(bg >> 16), G: uint8(bg >> 8), B: uint8(bg)})
 	}
-	// Die Seite erkennt das Fenster an dieser Funktion.
+	// The page detects the window by this function.
 	b.Init(`window.winAction = (name) => window.chrome.webview.postMessage("win:" + name);`)
 	b.Resize()
 	if o.Hidden {
@@ -377,18 +377,18 @@ func Open(url, dataDir string, o Options) error {
 func wndProc(h, msg, wparam, lparam uintptr) uintptr {
 	switch uint32(msg) {
 	case wmNCCalcSize:
-		// lparam zeigt in beiden Spielarten der Nachricht zuerst auf
-		// das Rechteck des Fensters.
-		// Windows rechnet links, rechts und unten den unsichtbaren
-		// Rand zum Größenziehen ab. Oben bleibt nichts stehen: Die
-		// Seite reicht bis an die Fensterkante.
+		// In both variants of the message lparam points first to the
+		// rectangle of the window.
+		// Windows subtracts the invisible resize border on the left,
+		// right and bottom. Nothing is subtracted at the top: the page
+		// reaches the edge of the window.
 		r := (*rect)(pointer(lparam))
 		top := r.Top
 		procDefWindowProc.Call(h, msg, wparam, lparam)
 		r.Top = top
 		if zoomed, _, _ := procIsZoomed.Call(h); zoomed != 0 {
-			// Ein maximiertes Fenster ragt um die Rahmenbreite über
-			// den Bildschirm hinaus.
+			// A maximised window extends beyond the screen by the
+			// frame width.
 			r.Top += frameHeight(h)
 		}
 		return 0
@@ -447,9 +447,9 @@ func wndProc(h, msg, wparam, lparam uintptr) uintptr {
 	return ret
 }
 
-// watch läuft neben dem Fenster und meldet ihm, ob der eigene Dienst
-// antwortet. Ein fremdes Programm auf dem Port zählt sofort, eine
-// ausbleibende Antwort erst beim zweiten Mal.
+// watch runs beside the window and tells it whether the own service
+// answers. A foreign program on the port counts at once, a missing
+// answer only the second time.
 func watch(alive func() (answered, genuine bool)) {
 	misses := 0
 	for {
@@ -469,7 +469,7 @@ func watch(alive func() (answered, genuine bool)) {
 	}
 }
 
-// setOnline wechselt zwischen der Seite des Dienstes und dem Hinweis.
+// setOnline switches between the page of the service and the notice.
 func setOnline(now bool) {
 	if now == online || browser == nil {
 		return
@@ -533,12 +533,12 @@ func show() {
 func hide() {
 	procShowWindow.Call(hwnd, swHide)
 	if browser != nil {
-		browser.Hide() // die Seite zeichnet nicht mehr
+		browser.Hide() // the page stops drawing
 	}
 }
 
-// pointer macht aus einem Zeiger, den Windows als Zahl übergibt, wieder
-// einen Zeiger.
+// pointer turns a pointer that Windows passes as a number back into a
+// pointer.
 func pointer(p uintptr) unsafe.Pointer { return *(*unsafe.Pointer)(unsafe.Pointer(&p)) }
 
 func windowDPI(h uintptr) uintptr {
@@ -556,7 +556,7 @@ func frameHeight(h uintptr) int32 {
 	return int32(frame + pad)
 }
 
-// pushState meldet der Seite, ob das Fenster maximiert und aktiv ist.
+// pushState tells the page whether the window is maximised and active.
 func pushState() {
 	if browser == nil {
 		return
@@ -582,23 +582,22 @@ func toggleMaximize() {
 	}
 }
 
-// onMessage führt einen Fensterbefehl der Seite aus.
+// onMessage executes a window command of the page.
 func onMessage(msg string) {
 	name, ok := strings.CutPrefix(msg, "win:")
 	if !ok {
 		return
 	}
 	if start, ok := strings.CutPrefix(name, "pick-folder:"); ok {
-		// Nur die Seite des Dienstes darf den Dialog öffnen, und der
-		// Startordner muss ein vorhandener lokaler Ordner sein. Ein
-		// Netzwerkpfad würde eine Anmeldung an einem fremden Server
-		// auslösen.
+		// Only the page of the service may open the dialog, and the
+		// start folder must be an existing local folder. Windows logs
+		// in to the server of a network path.
 		if !online {
 			return
 		}
 		pickStart = localDir(start)
-		// Der Dialog hat eine eigene Nachrichtenschleife. Er startet
-		// deshalb erst, wenn diese Nachricht der Seite abgearbeitet ist.
+		// The dialog has a message loop of its own. It starts after
+		// this message of the page has been handled.
 		procPostMessage.Call(hwnd, wmPickFolder, 0, 0)
 		return
 	}
@@ -612,9 +611,9 @@ func onMessage(msg string) {
 	case "quit":
 		procDestroyWindow.Call(hwnd)
 	case "drag":
-		// Zwei Drücke kurz nacheinander an derselben Stelle sind ein
-		// Doppelklick. Das Verschieben schluckt das zweite Loslassen,
-		// deshalb erkennt die Seite den Doppelklick nicht selbst.
+		// Two presses in quick succession at the same spot are a
+		// double click. Moving the window swallows the second release,
+		// and the page receives no dblclick event.
 		var p point
 		procGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
 		limit, _, _ := procGetDblClickTime.Call()
@@ -636,9 +635,8 @@ func onMessage(msg string) {
 	}
 }
 
-// localDir gibt path zurück, wenn es ein vorhandener Ordner auf einem
-// lokalen Laufwerk ist (Laufwerksbuchstabe, kein Netzwerkpfad), sonst
-// eine leere Zeichenkette.
+// localDir returns path if it is an existing folder on a local drive
+// (drive letter, no network path), and an empty string otherwise.
 func localDir(path string) string {
 	if len(path) < 3 || path[1] != ':' || (path[2] != '\\' && path[2] != '/') {
 		return ""

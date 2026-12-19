@@ -39,7 +39,7 @@ func TestGuard(t *testing.T) {
 	if c := do("GET", "/?t=falsch", nil).Code; c != http.StatusUnauthorized {
 		t.Errorf("falsches Token: %d", c)
 	}
-	// Das Lebenszeichen beweist die Echtheit, verrät aber das Token nicht.
+	// The ping proves the identity and does not reveal the token.
 	const nonce = "00112233445566778899aabbccddeeff"
 	w0 := do("GET", "/api/ping?n="+nonce, nil)
 	if w0.Code != http.StatusOK || w0.Body.String() != PingProof(token, nonce) {
@@ -67,7 +67,7 @@ func TestGuard(t *testing.T) {
 	if st.Code != http.StatusOK {
 		t.Errorf("mit Cookie: %d", st.Code)
 	}
-	// Ohne Dokumente muss eine leere Liste kommen, kein null.
+	// Without documents the answer holds an empty list, not null.
 	if !strings.Contains(st.Body.String(), `"docs":[]`) {
 		t.Errorf("Leerzustand ohne leere Dokumentenliste: %.200s", st.Body.String())
 	}
@@ -83,7 +83,7 @@ func TestGuard(t *testing.T) {
 	if c := do("GET", "/api/state", func(r *http.Request) { cookie(r); r.Host = "evil.example" }).Code; c != http.StatusForbidden {
 		t.Errorf("fremder Host: %d", c)
 	}
-	// Kennungen mit Pfadzeichen führen nicht aus dem Spool heraus.
+	// Ids with path characters do not lead out of the spool.
 	if c := do("GET", "/api/docs/..%2F..%2Fx/pages/p0001/image", cookie).Code; c == http.StatusOK {
 		t.Errorf("Pfad aus dem Spool heraus wurde beantwortet")
 	}

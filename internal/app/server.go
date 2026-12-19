@@ -31,9 +31,9 @@ type stateJSON struct {
 	Languages []i18n.Language `json:"languages"`
 }
 
-// Handler liefert die Oberfläche und die Schnittstelle. opener öffnet
-// eine Datei oder einen Ordner mit dem Standardprogramm.
-// token ist das Geheimnis, ohne das keine Anfrage beantwortet wird.
+// Handler serves the interface and the API. opener opens a file or a
+// folder with the default program.
+// token is the secret without which no request is answered.
 func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, token string) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(web))
@@ -77,7 +77,7 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 			case <-r.Context().Done():
 				return
 			case <-c:
-				// Kurz sammeln, damit viele Änderungen ein Neuladen ergeben.
+				// Waits 40 ms and merges the changes of that time into one event.
 				time.Sleep(40 * time.Millisecond)
 				select {
 				case <-c:
@@ -128,7 +128,7 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 		if a.Quit == nil {
 			return fmt.Errorf("Beenden ist hier nicht möglich")
 		}
-		// Erst antworten, dann beenden.
+		// Answers first, then quits.
 		time.AfterFunc(100*time.Millisecond, a.Quit)
 		return nil
 	})
@@ -175,7 +175,7 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 	post("/api/config", func(r *http.Request, b map[string]any) error {
 		cfg := a.Config()
 		raw, _ := json.Marshal(b)
-		// Nur die Felder, die die Oberfläche anbietet.
+		// Only the fields the interface offers.
 		var in struct {
 			TargetDir        *string `json:"targetDir"`
 			Language         *string `json:"language"`
@@ -244,8 +244,8 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 	return a.guard(mux, token)
 }
 
-// safe lässt nur Zeichen zu, die in den eigenen Kennungen vorkommen.
-// Damit kann kein Pfad aus dem Spool-Ordner herausführen.
+// safe returns id if it consists of the characters of the own ids, else
+// "_". Such an id names no path outside the spool folder.
 func safe(id string) string {
 	for _, c := range id {
 		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c == '-') {
@@ -257,14 +257,13 @@ func safe(id string) string {
 
 const cookieName = "quickdocscan"
 
-// guard schützt die Schnittstelle dreifach:
-//   - Der Host muss die eigene Adresse sein (kein DNS-Rebinding).
-//   - Jede Anfrage braucht das Token. Es liegt in einer Datei im
-//     Benutzerprofil, andere Benutzer des Rechners kommen nicht heran.
-//     Das Fenster übergibt es einmal in der Adresse und bekommt dafür
-//     ein Cookie.
-//   - Ändernde Anfragen brauchen zusätzlich einen Kopf, den ein Browser
-//     fremden Webseiten nicht erlaubt.
+// guard protects the API in three ways:
+//   - The host must be the own address (no DNS rebinding).
+//   - Every request needs the token. It is stored in a file in the user
+//     profile, which other users of the machine cannot read. The window
+//     hands it over once in the URL and receives a cookie in return.
+//   - Changing requests also need a header that a browser does not let
+//     foreign web pages send.
 func (a *App) guard(next http.Handler, token string) http.Handler {
 	ok := func(given string) bool {
 		return token != "" && subtle.ConstantTimeCompare([]byte(given), []byte(token)) == 1
@@ -281,10 +280,9 @@ func (a *App) guard(next http.Handler, token string) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 
-		// Lebenszeichen mit Echtheitsnachweis. Das Fenster schickt eine
-		// Zufallszahl, der Dienst antwortet mit deren HMAC unter dem
-		// Token. So gibt das Fenster das Token nie an ein fremdes
-		// Programm, das sich auf den Port gesetzt hat.
+		// Ping with proof of identity. The window sends a nonce, the
+		// service answers with its HMAC under the token. The window
+		// sends the token only to a port that has given this proof.
 		if r.Method == http.MethodGet && r.URL.Path == "/api/ping" {
 			nonce := r.URL.Query().Get("n")
 			if len(nonce) != 32 {
@@ -325,14 +323,14 @@ func (a *App) guard(next http.Handler, token string) http.Handler {
 	})
 }
 
-// PingProof ist die Antwort des Dienstes auf ein Lebenszeichen.
+// PingProof is the answer of the service to a ping.
 func PingProof(token, nonce string) string {
 	m := hmac.New(sha256.New, []byte(token))
 	m.Write([]byte("quickdocscan-ping:" + nonce))
 	return hex.EncodeToString(m.Sum(nil))
 }
 
-// LoadToken liest das Zugriffstoken oder legt beim ersten Start eins an.
+// LoadToken reads the access token or creates one on the first start.
 func LoadToken(dirs Dirs) (string, error) {
 	path := filepath.Join(dirs.Data, "token")
 	if b, err := os.ReadFile(path); err == nil {

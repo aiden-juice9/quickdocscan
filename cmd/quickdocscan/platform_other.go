@@ -54,7 +54,7 @@ func spawn(args ...string) error {
 func install(args []string) error   { return errLinux }
 func uninstall(args []string) error { return errLinux }
 
-// Eine Installationsdatei gibt es nur für Windows.
+// A setup file exists only for Windows.
 func isSetup() bool { return false }
 func setup() error  { return errLinux }
 

@@ -68,7 +68,7 @@ func (e *testEnv) until(what string, cond func() bool) {
 	}
 }
 
-// settled wartet, bis kein Dokument mehr in Arbeit ist.
+// settled waits until no document is in progress any more.
 func (e *testEnv) settled(want int) []Doc {
 	e.t.Helper()
 	var docs []Doc
@@ -84,7 +84,7 @@ func (e *testEnv) settled(want int) []Doc {
 		}
 		return true
 	})
-	// Snapshot liefert die neuesten zuerst, die Tests zählen in Scanfolge.
+	// Snapshot returns the newest first, the tests count in scan order.
 	for i, j := 0, len(docs)-1; i < j; i, j = i+1, j-1 {
 		docs[i], docs[j] = docs[j], docs[i]
 	}
@@ -93,7 +93,7 @@ func (e *testEnv) settled(want int) []Doc {
 
 var streamRe = regexp.MustCompile(`(?s)/FlateDecode /Length \d+ >>\nstream\n(.*?)\nendstream`)
 
-// pdfText holt den unsichtbaren Text aus dem PDF.
+// pdfText extracts the invisible text from the PDF.
 func pdfText(t *testing.T, path string) (text string, pages int) {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -136,11 +136,11 @@ func TestStackBecomesTwoDocuments(t *testing.T) {
 		t.Fatalf("%d Dokumente statt 2", len(docs))
 	}
 
-	// Rechnung: 2 Blatt mit leerer Rückseite, dahinter das Trennblatt.
+	// Invoice: 2 sheets with a blank back, followed by the separator sheet.
 	if n := len(docs[0].Pages); n != 6 || kept(docs[0]) != 2 {
 		t.Errorf("Dokument 1: %d Seiten, %d im PDF", n, kept(docs[0]))
 	}
-	// Mietvertrag: 1 Blatt, beide Seiten bedruckt.
+	// Rental agreement: 1 sheet, printed on both sides.
 	if n := len(docs[1].Pages); n != 2 || kept(docs[1]) != 2 {
 		t.Errorf("Dokument 2: %d Seiten, %d im PDF", n, kept(docs[1]))
 	}
@@ -167,7 +167,7 @@ func TestStackBecomesTwoDocuments(t *testing.T) {
 
 func TestEditing(t *testing.T) {
 	e := start(t, false)
-	e.dev.Load(sim.DemoStack(150)[:2]...) // nur die Rechnung
+	e.dev.Load(sim.DemoStack(150)[:2]...) // only the invoice
 	if err := e.a.RequestScan(); err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestEditing(t *testing.T) {
 	}
 	id := docs[0].ID
 
-	// Leere Rückseite zurückholen: Das PDF hat danach drei Seiten.
+	// Restoring a blank back: the PDF then has three pages.
 	if err := e.a.SetRemoved(id, "p0002", false); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestEditing(t *testing.T) {
 		return n == 3
 	})
 
-	// Drehen ändert das Seitenmaß im PDF.
+	// Rotating changes the page size in the PDF.
 	if err := e.a.Rotate(id, "p0001", true); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestEditing(t *testing.T) {
 		return d.Pages[0].Ready && bytes.Contains(b, []byte("/MediaBox [0 0 841.92 595.20]"))
 	})
 
-	// Umbenennen verschiebt die Datei.
+	// Renaming moves the file.
 	old := docs[0].Path
 	if err := e.a.Rename(id, `Rechnung: Stadtwerke?.pdf`); err != nil {
 		t.Fatal(err)
@@ -210,7 +210,7 @@ func TestEditing(t *testing.T) {
 		t.Errorf("alte Datei %s ist noch da", old)
 	}
 
-	// Trennen vor Blatt 2: zwei Dokumente, zwei Dateien.
+	// Splitting before sheet 2: two documents, two files.
 	if err := e.a.Split(id, "p0003"); err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestEditing(t *testing.T) {
 		t.Errorf("nach dem Trennen: %d und %d Seiten", len(all[1].Pages), len(all[0].Pages))
 	}
 
-	// Alle Seiten aussortieren: Das PDF verschwindet, die Seiten bleiben.
+	// Dropping all pages: the PDF is deleted, the pages stay.
 	second := all[0]
 	for _, p := range second.Pages {
 		e.a.SetRemoved(second.ID, p.ID, true)
@@ -247,7 +247,7 @@ func TestEditing(t *testing.T) {
 		t.Errorf("PDF des leeren Dokuments ist noch da")
 	}
 
-	// Löschen entfernt PDF und Spool.
+	// Deleting removes the PDF and the spool entry.
 	d, _ = e.a.Store().Get(id)
 	if err := e.a.Delete(id); err != nil {
 		t.Fatal(err)
@@ -294,7 +294,7 @@ func TestOCRTextLayer(t *testing.T) {
 	if e.a.ocr == nil {
 		t.Skip("keine Texterkennung auf diesem System")
 	}
-	e.dev.Load(sim.DemoStack(150)[3]) // Mietvertrag, beidseitig
+	e.dev.Load(sim.DemoStack(150)[3]) // rental agreement, both sides
 	e.dev.Press("start")
 	docs := e.settled(1)
 	text, pages := pdfText(t, docs[0].Path)
@@ -324,8 +324,8 @@ func TestNextName(t *testing.T) {
 	}
 }
 
-// Nachlege-Modus: Der zweite Scan innerhalb der Frist hängt seine Seiten
-// an das erste Dokument an. Nach dem Abschließen beginnt ein neues.
+// Append mode: the second scan within the deadline appends its pages to
+// the first document. After finishing, a new one starts.
 func TestAppendMode(t *testing.T) {
 	e := start(t, false)
 	cfg := e.a.Config()
@@ -347,7 +347,7 @@ func TestAppendMode(t *testing.T) {
 		t.Fatalf("Dokument nicht offen: %+v", dev)
 	}
 
-	// Zweiter Durchgang: gleiche Datei, zwei Seiten, Blatt 2.
+	// Second pass: same file, two pages, sheet 2.
 	e.dev.Load(stack[1])
 	e.dev.Press("start")
 	e.until("zweiter Durchgang fertig", func() bool {
@@ -372,7 +372,7 @@ func TestAppendMode(t *testing.T) {
 		t.Errorf("%d PDFs im Zielordner statt 1", len(files))
 	}
 
-	// Die rote Taste außerhalb eines Scans schließt ab.
+	// The red button outside a scan finishes the document.
 	e.dev.Press("stop")
 	e.until("abgeschlossen", func() bool { return e.a.Device().AppendDoc == "" })
 	e.dev.Load(stack[3])
@@ -382,7 +382,7 @@ func TestAppendMode(t *testing.T) {
 	}
 }
 
-// Die Frist läuft von selbst ab.
+// The deadline expires by itself.
 func TestAppendWindowExpires(t *testing.T) {
 	e := start(t, false)
 	cfg := e.a.Config()
@@ -402,7 +402,7 @@ func TestAppendWindowExpires(t *testing.T) {
 	}
 }
 
-// Ohne Nachlege-Modus bleibt alles wie bisher: jeder Scan ein Dokument.
+// Without append mode every scan makes a document of its own.
 func TestNoAppendByDefault(t *testing.T) {
 	e := start(t, false)
 	stack := sim.DemoStack(150)
