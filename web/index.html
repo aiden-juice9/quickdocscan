@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quick Document Scan</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">Quick Document Scan</div>
+  <div class="status" id="status"><span class="dot"></span><span id="status-text">Verbinde …</span></div>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="btn-folder" title="Zielordner im Explorer öffnen">Scan-Ordner</button>
+  <button class="btn ghost" id="btn-settings">Einstellungen</button>
+  <button class="btn stop" id="btn-stop" disabled>Stopp</button>
+  <button class="btn go" id="btn-start" disabled>Scannen</button>
+</header>
+
+<section class="sim" id="sim" hidden>
+  <strong>Simulator</strong>
+  <span id="sim-sheets">Einzug leer</span>
+  <button class="btn small" id="sim-load">Demo-Stapel einlegen</button>
+  <button class="btn small go" id="sim-start">Grüne Taste</button>
+  <button class="btn small stop" id="sim-stop">Rote Taste</button>
+</section>
+
+<main id="docs"></main>
+<p class="empty" id="empty" hidden>Noch nichts gescannt. Papier einlegen und die grüne Taste am Scanner drücken.</p>
+
+<aside class="drawer" id="drawer" hidden>
+  <div class="drawer-head">
+    <h2>Einstellungen</h2>
+    <button class="btn ghost small" id="drawer-close">Schließen</button>
+  </div>
+  <label class="field">Zielordner
+    <input type="text" id="cfg-target" spellcheck="false">
+  </label>
+  <label class="field">Auflösung
+    <select id="cfg-dpi">
+      <option value="200">200 dpi</option>
+      <option value="300">300 dpi</option>
+      <option value="400">400 dpi</option>
+      <option value="600">600 dpi</option>
+    </select>
+  </label>
+  <label class="field">Farbe
+    <select id="cfg-color">
+      <option value="color">Farbe</option>
+      <option value="gray">Graustufen</option>
+    </select>
+  </label>
+  <label class="check"><input type="checkbox" id="cfg-duplex"> Beide Seiten scannen</label>
+  <label class="check"><input type="checkbox" id="cfg-blank"> Leere Seiten aussortieren</label>
+  <label class="check"><input type="checkbox" id="cfg-separator"> Leeres Blatt trennt Dokumente</label>
+  <label class="check"><input type="checkbox" id="cfg-window"> Fenster öffnen, wenn ein Scan beginnt</label>
+  <p class="hint" id="cfg-info"></p>
+</aside>
+
+<div class="lightbox" id="lightbox" hidden><img id="lightbox-img" alt="Seite in voller Größe"></div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>

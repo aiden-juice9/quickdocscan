@@ -1,0 +1,733 @@
+// Package app ist der Dienst: Er wartet auf Tasten am Scanner, zieht den
+// Stapel ein, erkennt Text, sortiert leere Seiten aus, trennt Dokumente
+// und schreibt die PDFs in den Zielordner.
+package app
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"quickdocscan/internal/esci2"
+	"quickdocscan/internal/imaging"
+	"quickdocscan/internal/ocr"
+	"quickdocscan/internal/pdf"
+	"quickdocscan/internal/sim"
+)
+
+// DeviceState ist der Zustand des Scanners, wie ihn die Oberfläche zeigt.
+type DeviceState struct {
+	State      string `json:"state"` // disconnected, idle, scanning
+	Model      string `json:"model"`
+	Serial     string `json:"serial"`
+	Simulated  bool   `json:"simulated"`
+	SimSheets  int    `json:"simSheets"`
+	LastPacket string `json:"lastPacket"` // letztes Tastenpaket in Hex
+	Buttons    bool   `json:"buttons"`    // Tasten am Gerät werden gemeldet
+}
+
+// Notice ist eine Meldung an den Nutzer.
+type Notice struct {
+	Seq   int       `json:"seq"`
+	Level string    `json:"level"` // info, error
+	Text  string    `json:"text"`
+	Time  time.Time `json:"time"`
+}
+
+// Opener stellt die Verbindung zum Gerät her.
+type Opener func(cfg DeviceConfig) (esci2.Transport, error)
+
+type App struct {
+	dirs  Dirs
+	log   *log.Logger
+	store *Store
+	hub   *Hub
+	ocr   ocr.Engine
+	open  Opener
+	sim   *sim.Device
+
+	// ShowWindow öffnet das Fenster, wenn ein Scan beginnt.
+	ShowWindow func()
+	// TracePackets schreibt jede Protokollnachricht ins Protokoll.
+	TracePackets bool
+
+	mu      sync.Mutex
+	cfg     Config
+	dev     DeviceState
+	notice  Notice
+	cancel  context.CancelFunc // bricht den laufenden Scan ab
+	waits   map[string]*sync.WaitGroup
+	taken   map[string]bool // vergebene, noch nicht geschriebene Dateinamen
+	timers  map[string]*time.Timer
+	scanReq chan struct{}
+
+	sem     chan struct{} // begrenzt die gleichzeitige Seitenverarbeitung
+	writeMu sync.Mutex
+}
+
+func New(dirs Dirs, cfg Config, logger *log.Logger, open Opener, simulator *sim.Device) (*App, error) {
+	a := &App{
+		dirs: dirs, cfg: cfg, log: logger, open: open, sim: simulator,
+		hub:     NewHub(),
+		waits:   map[string]*sync.WaitGroup{},
+		taken:   map[string]bool{},
+		timers:  map[string]*time.Timer{},
+		scanReq: make(chan struct{}, 1),
+		sem:     make(chan struct{}, max(2, min(4, runtime.NumCPU()/2))),
+		dev:     DeviceState{State: "disconnected", Simulated: simulator != nil},
+	}
+	st, err := OpenStore(dirs.Spool(), a.hub.Notify)
+	if err != nil {
+		return nil, err
+	}
+	a.store = st
+	if cfg.OCR.Enabled {
+		eng, err := ocr.New(dirs.Data, cfg.OCR.Language)
+		if err != nil {
+			logger.Printf("Texterkennung nicht verfügbar: %v", err)
+		} else {
+			a.ocr = eng
+		}
+	}
+	if n := st.Expire(cfg.KeepDays); n > 0 {
+		logger.Printf("%d alte Dokumente aus dem Spool entfernt", n)
+	}
+	return a, nil
+}
+
+func (a *App) Close() {
+	if a.ocr != nil {
+		a.ocr.Close()
+	}
+}
+
+func (a *App) Config() Config {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.cfg
+}
+
+// SetConfig übernimmt neue Einstellungen und speichert sie.
+func (a *App) SetConfig(cfg Config) error {
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(cfg.TargetDir, 0o755); err != nil {
+		return fmt.Errorf("Zielordner %s: %w", cfg.TargetDir, err)
+	}
+	a.mu.Lock()
+	// Diese Werte ändert die Oberfläche nicht.
+	cfg.Listen, cfg.Device = a.cfg.Listen, a.cfg.Device
+	a.cfg = cfg
+	a.mu.Unlock()
+	a.hub.Notify()
+	return SaveConfig(a.dirs.ConfigFile(), cfg)
+}
+
+func (a *App) Device() DeviceState {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	d := a.dev
+	if a.sim != nil {
+		d.SimSheets = a.sim.Loaded()
+	}
+	return d
+}
+
+func (a *App) Notice() Notice {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.notice
+}
+
+func (a *App) setDevice(fn func(d *DeviceState)) {
+	a.mu.Lock()
+	fn(&a.dev)
+	a.mu.Unlock()
+	a.hub.Notify()
+}
+
+func (a *App) notify(level, format string, args ...any) {
+	text := fmt.Sprintf(format, args...)
+	a.log.Printf("%s: %s", level, text)
+	a.mu.Lock()
+	a.notice = Notice{Seq: a.notice.Seq + 1, Level: level, Text: text, Time: time.Now()}
+	a.mu.Unlock()
+	a.hub.Notify()
+}
+
+// ---------- Gerät ----------
+
+// Run hält die Verbindung zum Scanner, bis ctx endet.
+func (a *App) Run(ctx context.Context) {
+	go func() {
+		t := time.NewTicker(6 * time.Hour)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				a.store.Expire(a.Config().KeepDays)
+			}
+		}
+	}()
+	for ctx.Err() == nil {
+		t, err := a.open(a.Config().Device)
+		if err != nil {
+			a.mu.Lock()
+			was := a.dev.State
+			a.mu.Unlock()
+			if was != "disconnected" {
+				a.setDevice(func(d *DeviceState) { d.State = "disconnected" })
+			}
+			sleep(ctx, 1500*time.Millisecond)
+			continue
+		}
+		err = a.serve(ctx, t)
+		if err != nil && ctx.Err() == nil {
+			a.log.Printf("Verbindung zum Scanner beendet: %v", err)
+		}
+		if a.sim == nil {
+			t.Close()
+		}
+		a.setDevice(func(d *DeviceState) { d.State = "disconnected" })
+		sleep(ctx, time.Second)
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
+func lockRetry(ctx context.Context, sc *esci2.Scanner) error {
+	var err error
+	for try := 0; try < 20 && ctx.Err() == nil; try++ {
+		if err = sc.Lock(); err == nil || !errors.Is(err, esci2.ErrBusy) {
+			return err
+		}
+		// Das Gerät wacht aus dem Ruhezustand auf.
+		sleep(ctx, 500*time.Millisecond)
+	}
+	return err
+}
+
+func (a *App) serve(ctx context.Context, t esci2.Transport) error {
+	sc := esci2.New(t)
+	if a.TracePackets {
+		sc.Trace = func(dir string, b []byte) {
+			if len(b) > 96 {
+				a.log.Printf("%s %q… (%d Byte)", dir, b[:96], len(b))
+			} else {
+				a.log.Printf("%s %q", dir, b)
+			}
+		}
+	}
+	if err := lockRetry(ctx, sc); err != nil {
+		return fmt.Errorf("Gerät antwortet nicht: %w", err)
+	}
+	info, err := sc.Info()
+	if err != nil {
+		return err
+	}
+	caps, err := sc.Capabilities()
+	if err != nil {
+		return err
+	}
+	if err := sc.Unlock(); err != nil {
+		return err
+	}
+	a.log.Printf("Scanner verbunden: %s, Firmware %s, Seriennummer %s", info.Product, info.Version, info.Serial)
+	a.setDevice(func(d *DeviceState) {
+		d.State, d.Model, d.Serial, d.Buttons = "idle", info.Product, info.Serial, true
+	})
+
+	events := make(chan []byte, 16)
+	ictx, stopReader := context.WithCancel(ctx)
+	defer stopReader()
+	readerErr := make(chan error, 1)
+	startReader := func() {
+		go func() {
+			buf := make([]byte, 64)
+			fails := 0
+			for ictx.Err() == nil {
+				n, err := t.ReadInterrupt(buf, time.Second)
+				if errors.Is(err, esci2.ErrTimeout) {
+					fails = 0
+					continue
+				}
+				if err != nil {
+					if fails++; fails >= 3 {
+						readerErr <- err
+						return
+					}
+					sleep(ictx, 300*time.Millisecond)
+					continue
+				}
+				fails = 0
+				if n > 0 {
+					pkt := append([]byte(nil), buf[:n]...)
+					select {
+					case events <- pkt:
+					default:
+					}
+				}
+			}
+		}()
+	}
+	startReader()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case err := <-readerErr:
+			// Ist nur der Ereigniskanal gestört oder das Gerät weg?
+			if lerr := lockRetry(ctx, sc); lerr != nil {
+				return fmt.Errorf("Gerät nicht mehr erreichbar: %w", err)
+			}
+			if uerr := sc.Unlock(); uerr != nil {
+				return uerr
+			}
+			a.log.Printf("Tastenereignisse nicht lesbar (%v), neuer Versuch in 10 Sekunden", err)
+			a.setDevice(func(d *DeviceState) { d.Buttons = false })
+			time.AfterFunc(10*time.Second, func() {
+				if ictx.Err() == nil {
+					a.setDevice(func(d *DeviceState) { d.Buttons = true })
+					startReader()
+				}
+			})
+		case pkt := <-events:
+			kind := a.classify(pkt)
+			a.log.Printf("Tastenpaket %s (%s)", hex.EncodeToString(pkt), kind)
+			if kind == "start" {
+				if err := a.runScan(ctx, sc, info, caps, events, "Taste am Gerät"); err != nil {
+					return err
+				}
+			}
+		case <-a.scanReq:
+			if err := a.runScan(ctx, sc, info, caps, events, "Oberfläche"); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// classify ordnet ein Tastenpaket ein: start, stop oder unknown.
+func (a *App) classify(pkt []byte) string {
+	h := hex.EncodeToString(pkt)
+	a.setDevice(func(d *DeviceState) { d.LastPacket = h })
+	cfg := a.Config().Device
+	match := func(list []string) bool {
+		for _, p := range list {
+			p = strings.ToLower(strings.TrimSpace(p))
+			if p != "" && strings.HasPrefix(h, p) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case match(cfg.StopPackets):
+		return "stop"
+	case len(cfg.StartPackets) == 0 || match(cfg.StartPackets):
+		return "start"
+	}
+	return "unknown"
+}
+
+// RequestScan startet einen Scan aus der Oberfläche.
+func (a *App) RequestScan() error {
+	if a.Device().State != "idle" {
+		return errors.New("Der Scanner ist gerade nicht bereit")
+	}
+	select {
+	case a.scanReq <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+// StopScan bricht den laufenden Scan ab.
+func (a *App) StopScan() {
+	a.mu.Lock()
+	c := a.cancel
+	a.mu.Unlock()
+	if c != nil {
+		c()
+	}
+}
+
+func (a *App) params() esci2.Params {
+	c := a.Config().Scan
+	p := esci2.Params{
+		Duplex: c.Duplex, Mode: esci2.Color, DPI: c.DPI, JPEGQuality: c.JPEGQuality,
+		WidthMM: c.PageWidthMM, HeightMM: c.PageHeightMM, Skew: c.Deskew,
+	}
+	if c.Color == "gray" {
+		p.Mode = esci2.Gray
+	}
+	return p
+}
+
+// runScan zieht einen Stapel ein. Ein Rückgabefehler heißt: Die
+// Verbindung ist gestört und muss neu aufgebaut werden.
+func (a *App) runScan(ctx context.Context, sc *esci2.Scanner, info esci2.Info, caps esci2.Caps, events <-chan []byte, source string) error {
+	began := time.Now()
+	if err := lockRetry(ctx, sc); err != nil {
+		a.notify("error", "Der Scanner antwortet nicht.")
+		return err
+	}
+	st, err := sc.Status()
+	if err != nil {
+		return err
+	}
+	if st.Err != nil {
+		if st.Err.IsPaperEmpty() {
+			a.notify("info", "Kein Papier im Einzug.")
+		} else {
+			a.notify("error", "%s", st.Err.Error())
+		}
+		return sc.Unlock()
+	}
+
+	cfg := a.Config()
+	params := a.params()
+	if !caps.Duplex {
+		params.Duplex = false
+	}
+	doc, err := a.store.NewDoc(params.DPI, StateScanning)
+	if err != nil {
+		a.notify("error", "Spool-Ordner nicht beschreibbar: %v", err)
+		return sc.Unlock()
+	}
+
+	sctx, cancel := context.WithCancel(ctx)
+	a.mu.Lock()
+	a.cancel = cancel
+	a.mu.Unlock()
+	a.setDevice(func(d *DeviceState) { d.State = "scanning" })
+	if cfg.ShowWindowOnScan && a.ShowWindow != nil && a.hub.Clients() == 0 {
+		go a.ShowWindow()
+	}
+
+	// Die Stopp-Taste kann auch als eigenes Paket kommen.
+	done := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case pkt := <-events:
+				if a.classify(pkt) == "stop" {
+					cancel()
+				}
+			}
+		}
+	}()
+
+	sheet, count := 0, 0
+	var first time.Duration
+	outcome, scanErr := sc.Scan(sctx, params, info, caps, func(p esci2.Page) {
+		if count == 0 {
+			first = time.Since(began)
+		}
+		count++
+		if !p.Back {
+			sheet++
+		}
+		esci2.FixJPEGHeight(p.JPEG, p.Height)
+		w, h, _ := esci2.JPEGSize(p.JPEG)
+		rot := 0
+		if p.Back {
+			rot = cfg.Scan.BackRotate
+		}
+		pg, err := a.store.AddPage(doc.ID, Page{Sheet: sheet, Back: p.Back, Width: w, Height: h, Rotate: rot}, p.JPEG)
+		if err != nil {
+			a.log.Printf("Seite nicht gespeichert: %v", err)
+			return
+		}
+		a.enqueue(doc.ID, pg.ID)
+	})
+	close(done)
+	cancel()
+	a.mu.Lock()
+	a.cancel = nil
+	a.mu.Unlock()
+
+	unlockErr := sc.Unlock()
+	a.setDevice(func(d *DeviceState) { d.State = "idle" })
+	a.log.Printf("Scan (%s): %d Seiten in %.1f s, erste Seite nach %.2f s",
+		source, count, time.Since(began).Seconds(), first.Seconds())
+
+	var devErr *esci2.DeviceError
+	switch {
+	case errors.As(scanErr, &devErr):
+		a.notify("error", "%s. Die Seiten bis dahin sind gesichert.", devErr.Error())
+		scanErr = nil
+	case scanErr != nil:
+		a.notify("error", "Scan abgebrochen: %v", scanErr)
+	case outcome == esci2.Cancelled:
+		a.notify("info", "Scan gestoppt. Die Seiten bis dahin sind gesichert.")
+	}
+	go a.finalize(doc.ID)
+	if scanErr != nil {
+		return scanErr
+	}
+	return unlockErr
+}
+
+// ---------- Seiten ----------
+
+func (a *App) wait(docID string) *sync.WaitGroup {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	wg := a.waits[docID]
+	if wg == nil {
+		wg = &sync.WaitGroup{}
+		a.waits[docID] = wg
+	}
+	return wg
+}
+
+// enqueue verarbeitet eine Seite im Hintergrund: Vorschau, Tintenmessung,
+// Texterkennung, Leerseiten-Entscheidung.
+func (a *App) enqueue(docID, pageID string) {
+	wg := a.wait(docID)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		a.sem <- struct{}{}
+		defer func() { <-a.sem }()
+		a.process(docID, pageID)
+	}()
+}
+
+func (a *App) process(docID, pageID string) {
+	cfg := a.Config()
+	d, ok := a.store.Get(docID)
+	if !ok {
+		return
+	}
+	pg := d.page(pageID)
+	if pg == nil {
+		return
+	}
+	file := a.store.PageFile(docID, pageID)
+	data, err := os.ReadFile(file)
+	if err != nil {
+		a.log.Printf("Seite %s/%s nicht lesbar: %v", docID, pageID, err)
+		return
+	}
+	res, err := imaging.Analyze(data, pg.Rotate, 440)
+	if err != nil {
+		a.log.Printf("Seite %s/%s: %v", docID, pageID, err)
+	} else {
+		os.WriteFile(a.store.ThumbFile(docID, pageID), res.Thumb, 0o644)
+	}
+	var words []pdf.Word
+	ocrOK := false
+	if a.ocr != nil {
+		words, err = a.ocr.Recognize(file, pg.Rotate)
+		if err != nil {
+			a.log.Printf("Texterkennung %s/%s: %v", docID, pageID, err)
+		} else {
+			ocrOK = true
+			a.store.SaveWords(docID, pageID, words)
+		}
+	}
+	letters := 0
+	for _, w := range words {
+		letters += len([]rune(w.Text))
+	}
+	// Leer ist eine Seite nur, wenn fast keine Tinte darauf ist UND die
+	// Texterkennung nichts findet. Ohne Texterkennung entscheidet die
+	// Tinte allein.
+	blank := res.Thumb != nil && res.Ink < cfg.Pages.BlankInkPercent && letters < 3
+	_ = ocrOK
+	a.store.Update(docID, func(d *Doc) error {
+		p := d.page(pageID)
+		if p == nil {
+			return nil
+		}
+		firstRun := !p.Ready && p.Version == 0
+		p.Ready, p.Ink, p.Words, p.Blank = true, res.Ink, len(words), blank
+		p.Version++
+		// Nur beim ersten Durchlauf entscheidet der Dienst über das
+		// Aussortieren. Danach gilt, was der Nutzer eingestellt hat.
+		if firstRun && blank && cfg.Pages.DropBlank {
+			p.Removed = true
+		}
+		return nil
+	})
+}
+
+// finalize läuft nach dem Scan: warten, bis alle Seiten verarbeitet
+// sind, an Trennblättern teilen, PDFs schreiben.
+func (a *App) finalize(docID string) {
+	a.store.Update(docID, func(d *Doc) error { d.State = StateProcessing; return nil })
+	a.wait(docID).Wait()
+
+	ids := []string{docID}
+	if a.Config().Pages.SeparatorSheet {
+		ids = a.splitAtSeparators(docID)
+	}
+	for _, id := range ids {
+		a.writeDoc(id)
+	}
+}
+
+// splitAtSeparators teilt ein Dokument an Blättern, die auf allen Seiten
+// leer sind. Das Trennblatt selbst bleibt als aussortierte Seite beim
+// vorderen Dokument.
+func (a *App) splitAtSeparators(docID string) []string {
+	ids := []string{docID}
+	cur := docID
+	for {
+		d, ok := a.store.Get(cur)
+		if !ok {
+			return ids
+		}
+		blankSheet := map[int]bool{}
+		for _, p := range d.Pages {
+			if _, seen := blankSheet[p.Sheet]; !seen {
+				blankSheet[p.Sheet] = true
+			}
+			if !p.Blank {
+				blankSheet[p.Sheet] = false
+			}
+		}
+		cut := -1
+		content := false
+		for i, p := range d.Pages {
+			if blankSheet[p.Sheet] {
+				continue
+			}
+			// Erste Inhaltsseite nach einem Trennblatt, vor dem schon
+			// Inhalt lag.
+			if content && i > 0 && blankSheet[d.Pages[i-1].Sheet] {
+				cut = i
+				break
+			}
+			content = true
+		}
+		if cut < 0 {
+			return ids
+		}
+		nd, err := a.store.MovePages(cur, cut)
+		if err != nil {
+			a.log.Printf("Trennen von %s: %v", cur, err)
+			return ids
+		}
+		ids = append(ids, nd.ID)
+		cur = nd.ID
+	}
+}
+
+// writeDoc schreibt das PDF eines Dokuments neu.
+func (a *App) writeDoc(docID string) {
+	a.writeMu.Lock()
+	defer a.writeMu.Unlock()
+	cfg := a.Config()
+	d, ok := a.store.Get(docID)
+	if !ok {
+		return
+	}
+	fail := func(err error) {
+		a.notify("error", "PDF nicht geschrieben: %v", err)
+		a.store.Update(docID, func(d *Doc) error { d.State, d.Error = StateError, err.Error(); return nil })
+	}
+
+	var pages []pdf.Page
+	for _, p := range d.Pages {
+		if p.Removed {
+			continue
+		}
+		data, err := os.ReadFile(a.store.PageFile(docID, p.ID))
+		if err != nil {
+			fail(err)
+			return
+		}
+		pages = append(pages, pdf.Page{JPEG: data, DPI: d.DPI, Rotate: p.Rotate, Words: a.store.LoadWords(docID, p.ID)})
+	}
+
+	if len(pages) == 0 {
+		// Nichts übrig: Ein früher geschriebenes PDF verschwindet.
+		if d.Path != "" {
+			os.Remove(d.Path)
+		}
+		a.store.Update(docID, func(d *Doc) error {
+			d.State, d.Path, d.Bytes, d.Error = StateEmpty, "", 0, ""
+			return nil
+		})
+		return
+	}
+
+	if err := os.MkdirAll(cfg.TargetDir, 0o755); err != nil {
+		fail(err)
+		return
+	}
+	name, path := d.Name, d.Path
+	if path == "" {
+		a.mu.Lock()
+		if name == "" {
+			name = NextName(cfg.NamePattern, cfg.TargetDir, d.Created, a.taken)
+		}
+		a.taken[strings.ToLower(name)] = true
+		a.mu.Unlock()
+		defer func() {
+			a.mu.Lock()
+			delete(a.taken, strings.ToLower(name))
+			a.mu.Unlock()
+		}()
+		path = filepath.Join(cfg.TargetDir, name+".pdf")
+	}
+
+	var buf bytes.Buffer
+	if err := pdf.Write(&buf, pages, pdf.Meta{Title: name, Created: d.Created}); err != nil {
+		fail(err)
+		return
+	}
+	// Erst vollständig unter einem Namen schreiben, den OneDrive nicht
+	// hochlädt, dann umbenennen. So sieht niemand ein halbes PDF.
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, buf.Bytes(), 0o644); err != nil {
+		fail(err)
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		fail(err)
+		return
+	}
+	a.store.Update(docID, func(d *Doc) error {
+		d.State, d.Name, d.Path, d.Bytes, d.Error = StateSaved, name, path, int64(buf.Len()), ""
+		return nil
+	})
+	a.log.Printf("PDF geschrieben: %s (%d Seiten, %d kB)", path, len(pages), buf.Len()/1024)
+}
+
+// scheduleWrite schreibt das PDF kurz nach der letzten Änderung neu.
+func (a *App) scheduleWrite(docID string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if t := a.timers[docID]; t != nil {
+		t.Stop()
+	}
+	a.timers[docID] = time.AfterFunc(350*time.Millisecond, func() {
+		a.wait(docID).Wait()
+		a.writeDoc(docID)
+	})
+}

@@ -1,0 +1,219 @@
+// quickdocscan ist ein eigener Treiber und Scan-Dienst für den Epson DS-410.
+//
+//	quickdocscan            Fenster öffnen (startet den Dienst, falls nötig)
+//	quickdocscan run        Dienst im Hintergrund
+//	quickdocscan probe      Gerät abfragen und Tastenpakete anzeigen
+//	quickdocscan install    Autostart und Startmenü-Eintrag anlegen
+//	quickdocscan uninstall  beides wieder entfernen
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"time"
+
+	"quickdocscan/internal/app"
+	"quickdocscan/internal/esci2"
+	"quickdocscan/internal/sim"
+	"quickdocscan/internal/window"
+	"quickdocscan/web"
+)
+
+var version = "dev"
+
+type options struct {
+	data     string
+	sim      bool
+	trace    bool
+	noWindow bool
+}
+
+func parse(name string, args []string) options {
+	var o options
+	fs := flag.NewFlagSet(name, flag.ExitOnError)
+	fs.StringVar(&o.data, "data", "", "Ordner für Einstellungen und Spool (Standard: Benutzerprofil)")
+	fs.BoolVar(&o.sim, "sim", false, "nachgebauten Scanner statt des echten Geräts benutzen")
+	fs.BoolVar(&o.trace, "trace", false, "jede Protokollnachricht ins Protokoll schreiben")
+	fs.BoolVar(&o.noWindow, "no-window", false, "bei einem Scan kein Fenster öffnen")
+	fs.Parse(args)
+	return o
+}
+
+func (o options) dirs() (app.Dirs, error) {
+	if o.data != "" {
+		abs, err := filepath.Abs(o.data)
+		if err != nil {
+			return app.Dirs{}, err
+		}
+		return app.Dirs{Config: abs, Data: abs}, nil
+	}
+	return app.DefaultDirs()
+}
+
+// passthrough sind die Schalter, die ein gestarteter Unterprozess erbt.
+func (o options) passthrough() []string {
+	var a []string
+	if o.data != "" {
+		a = append(a, "-data", o.data)
+	}
+	if o.sim {
+		a = append(a, "-sim")
+	}
+	if o.trace {
+		a = append(a, "-trace")
+	}
+	return a
+}
+
+func main() {
+	cmd, args := "ui", os.Args[1:]
+	if len(args) > 0 && args[0] != "" && args[0][0] != '-' {
+		cmd, args = args[0], args[1:]
+	}
+	var err error
+	switch cmd {
+	case "run":
+		err = runDaemon(parse(cmd, args))
+	case "ui":
+		err = runUI(parse(cmd, args))
+	case "probe":
+		err = probe(args)
+	case "install":
+		err = install()
+	case "uninstall":
+		err = uninstall()
+	case "version":
+		fmt.Println("quickdocscan", version)
+	default:
+		err = fmt.Errorf("unbekannter Befehl %q (run, ui, probe, install, uninstall, version)", cmd)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "quickdocscan:", err)
+		os.Exit(1)
+	}
+}
+
+func runDaemon(o options) error {
+	dirs, err := o.dirs()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dirs.Data, 0o755); err != nil {
+		return err
+	}
+	cfg, err := app.LoadConfig(dirs.ConfigFile())
+	if err != nil {
+		return err
+	}
+
+	// Der Port ist zugleich die Sperre gegen einen zweiten Dienst.
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return fmt.Errorf("%s ist belegt, vermutlich läuft der Dienst schon: %w", cfg.Listen, err)
+	}
+
+	rotate(dirs.LogFile())
+	logFile, err := os.OpenFile(dirs.LogFile(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer logFile.Close()
+	logger := log.New(io.MultiWriter(logFile, os.Stderr), "", log.LstdFlags|log.Lmicroseconds)
+	logger.Printf("quickdocscan %s startet, Oberfläche auf http://%s, Zielordner %s", version, cfg.Listen, cfg.TargetDir)
+
+	open := app.Opener(openDevice)
+	var simulator *sim.Device
+	if o.sim {
+		simulator = sim.New()
+		simulator.SheetDelay = 1200 * time.Millisecond
+		simulator.Blank = sim.BlankPage(cfg.Scan.DPI)
+		open = func(app.DeviceConfig) (esci2.Transport, error) { return simulator, nil }
+		logger.Printf("Simulator aktiv, kein echtes Gerät")
+	}
+
+	a, err := app.New(dirs, cfg, logger, open, simulator)
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	a.TracePackets = o.trace
+	if !o.noWindow {
+		a.ShowWindow = func() {
+			if err := spawn(append([]string{"ui"}, o.passthrough()...)...); err != nil {
+				logger.Printf("Fenster nicht geöffnet: %v", err)
+			}
+		}
+	}
+
+	srv := &http.Server{Handler: a.Handler(web.Files, openPath)}
+	go func() {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Printf("HTTP-Server: %v", err)
+		}
+	}()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	a.Run(ctx)
+	shutdown, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	srv.Shutdown(shutdown)
+	logger.Printf("quickdocscan beendet")
+	return nil
+}
+
+// rotate hebt ein großes Protokoll als .1 auf.
+func rotate(path string) {
+	if st, err := os.Stat(path); err == nil && st.Size() > 5<<20 {
+		os.Rename(path, path+".1")
+	}
+}
+
+func alive(addr string) bool {
+	c := http.Client{Timeout: 400 * time.Millisecond}
+	res, err := c.Get("http://" + addr + "/api/state")
+	if err != nil {
+		return false
+	}
+	res.Body.Close()
+	return res.StatusCode == http.StatusOK
+}
+
+func runUI(o options) error {
+	dirs, err := o.dirs()
+	if err != nil {
+		return err
+	}
+	cfg, err := app.LoadConfig(dirs.ConfigFile())
+	if err != nil {
+		return err
+	}
+	if !alive(cfg.Listen) {
+		if err := spawn(append([]string{"run"}, o.passthrough()...)...); err != nil {
+			return fmt.Errorf("Dienst startet nicht: %w", err)
+		}
+		deadline := time.Now().Add(8 * time.Second)
+		for !alive(cfg.Listen) {
+			if time.Now().After(deadline) {
+				return fmt.Errorf("Dienst antwortet nicht auf %s, siehe %s", cfg.Listen, dirs.LogFile())
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	url := "http://" + cfg.Listen + "/"
+	err = window.Open(url, filepath.Join(dirs.Data, "webview"))
+	if err != nil {
+		// Ohne WebView2 tut es der Standardbrowser.
+		return openPath(url, false)
+	}
+	return nil
+}

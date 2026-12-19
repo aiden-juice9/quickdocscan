@@ -1,0 +1,144 @@
+package app
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/BurntSushi/toml"
+)
+
+type Config struct {
+	TargetDir        string `toml:"target_dir" json:"targetDir"`
+	NamePattern      string `toml:"name_pattern" json:"namePattern"`
+	Listen           string `toml:"listen" json:"listen"`
+	ShowWindowOnScan bool   `toml:"show_window_on_scan" json:"showWindowOnScan"`
+	KeepDays         int    `toml:"keep_days" json:"keepDays"`
+
+	Scan   ScanConfig   `toml:"scan" json:"scan"`
+	Pages  PagesConfig  `toml:"pages" json:"pages"`
+	OCR    OCRConfig    `toml:"ocr" json:"ocr"`
+	Device DeviceConfig `toml:"device" json:"device"`
+}
+
+type ScanConfig struct {
+	DPI          int     `toml:"dpi" json:"dpi"`
+	Color        string  `toml:"color" json:"color"` // color oder gray
+	Duplex       bool    `toml:"duplex" json:"duplex"`
+	JPEGQuality  int     `toml:"jpeg_quality" json:"jpegQuality"`
+	PageWidthMM  float64 `toml:"page_width_mm" json:"pageWidthMM"`
+	PageHeightMM float64 `toml:"page_height_mm" json:"pageHeightMM"`
+	Deskew       bool    `toml:"deskew" json:"deskew"`
+	BackRotate   int     `toml:"back_rotate" json:"backRotate"`
+}
+
+type PagesConfig struct {
+	DropBlank       bool    `toml:"drop_blank" json:"dropBlank"`
+	BlankInkPercent float64 `toml:"blank_ink_percent" json:"blankInkPercent"`
+	SeparatorSheet  bool    `toml:"separator_sheet" json:"separatorSheet"`
+}
+
+type OCRConfig struct {
+	Enabled  bool   `toml:"enabled" json:"enabled"`
+	Language string `toml:"language" json:"language"`
+}
+
+type DeviceConfig struct {
+	VendorID  uint16 `toml:"vendor_id" json:"vendorID"`
+	ProductID uint16 `toml:"product_id" json:"productID"`
+	// Tastenpakete als Hex-Präfix. Leere Startliste: Jedes Paket, das
+	// kein Stopp-Paket ist, startet den Scan.
+	StartPackets []string `toml:"start_packets" json:"startPackets"`
+	StopPackets  []string `toml:"stop_packets" json:"stopPackets"`
+}
+
+func DefaultConfig() Config {
+	target := `C:\Scans`
+	if _, err := os.Stat(target); err != nil {
+		home, _ := os.UserHomeDir()
+		target = filepath.Join(home, "Scan")
+	}
+	return Config{
+		TargetDir:        target,
+		NamePattern:      "img{DD}{MM}{YYYY}_{NNNN}",
+		Listen:           "127.0.0.1:47410",
+		ShowWindowOnScan: true,
+		KeepDays:         14,
+		Scan: ScanConfig{
+			DPI: 300, Color: "color", Duplex: true, JPEGQuality: 90,
+			PageWidthMM: 210, PageHeightMM: 297, Deskew: true,
+		},
+		Pages:  PagesConfig{DropBlank: true, BlankInkPercent: 0.15, SeparatorSheet: true},
+		OCR:    OCRConfig{Enabled: true, Language: "de-DE"},
+		Device: DeviceConfig{VendorID: 0x04B8, ProductID: 0x0165, StartPackets: []string{}, StopPackets: []string{"0201"}},
+	}
+}
+
+// Dirs sind die Ordner des Dienstes.
+type Dirs struct {
+	Config string // Einstellungen
+	Data   string // Spool und Protokoll
+}
+
+func DefaultDirs() (Dirs, error) {
+	cfg, err := os.UserConfigDir()
+	if err != nil {
+		return Dirs{}, err
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return Dirs{}, err
+	}
+	return Dirs{Config: filepath.Join(cfg, "quickdocscan"), Data: filepath.Join(cache, "quickdocscan")}, nil
+}
+
+func (d Dirs) ConfigFile() string { return filepath.Join(d.Config, "config.toml") }
+func (d Dirs) Spool() string      { return filepath.Join(d.Data, "spool") }
+func (d Dirs) LogFile() string    { return filepath.Join(d.Data, "quickdocscan.log") }
+
+// LoadConfig liest die Einstellungen. Fehlt die Datei, legt es sie mit
+// den Standardwerten an.
+func LoadConfig(path string) (Config, error) {
+	cfg := DefaultConfig()
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return cfg, SaveConfig(path, cfg)
+	}
+	if err != nil {
+		return cfg, err
+	}
+	if err := toml.Unmarshal(b, &cfg); err != nil {
+		return cfg, fmt.Errorf("Einstellungen %s: %w", path, err)
+	}
+	return cfg, cfg.Validate()
+}
+
+func SaveConfig(path string, cfg Config) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	var b bytes.Buffer
+	if err := toml.NewEncoder(&b).Encode(cfg); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b.Bytes(), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func (c Config) Validate() error {
+	switch {
+	case c.Scan.DPI < 75 || c.Scan.DPI > 600:
+		return fmt.Errorf("Einstellungen: dpi %d liegt außerhalb von 75 bis 600", c.Scan.DPI)
+	case c.Scan.Color != "color" && c.Scan.Color != "gray":
+		return fmt.Errorf("Einstellungen: color muss color oder gray sein, nicht %q", c.Scan.Color)
+	case c.Scan.BackRotate%90 != 0:
+		return fmt.Errorf("Einstellungen: back_rotate muss 0, 90, 180 oder 270 sein")
+	case c.TargetDir == "":
+		return fmt.Errorf("Einstellungen: target_dir fehlt")
+	}
+	return nil
+}
