@@ -195,3 +195,9 @@ main { padding: 18px; display: flex; flex-direction: column; gap: 16px; }
 .winctl svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
 .winctl .i-restore, .maximized .winctl .i-max { display: none; }
 .maximized .winctl .i-restore { display: block; }
+
+/* Ordnerdialog: Den Knopf gibt es nur im eigenen Fenster. */
+.pick-row { display: flex; gap: 6px; }
+.pick-row input { flex: 1; min-width: 0; }
+.pick { display: none; white-space: nowrap; }
+.in-window .pick { display: inline-flex; align-items: center; }

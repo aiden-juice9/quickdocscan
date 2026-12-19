@@ -8,6 +8,8 @@
 //   [data-drag]           Fläche, an der man das Fenster verschiebt
 //   [data-nodrag]         Ausnahme innerhalb einer solchen Fläche
 //   [data-win="min|max|close"]  Fensterknöpfe
+//   [data-pick-folder="<id>"]   Knopf, der den Ordnerdialog öffnet und das
+//                               Eingabefeld mit dieser id füllt
 // Klassen an <html>: in-window, maximized, win-inactive
 (() => {
   if (typeof window.winAction !== "function") return;
@@ -40,6 +42,21 @@
     const b = e.target.closest("[data-win]");
     if (b) window.winAction(b.dataset.win);
   });
+
+  // Ordnerdialog von Windows: Ein Knopf mit data-pick-folder="<id>" füllt
+  // das Eingabefeld mit dieser id und löst dort "change" aus.
+  let pickInput = null;
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-pick-folder]");
+    if (!b) return;
+    pickInput = document.getElementById(b.dataset.pickFolder);
+    window.winAction("pick-folder:" + (pickInput ? pickInput.value : ""));
+  });
+  window.__folderPicked = (path) => {
+    if (!pickInput) return;
+    pickInput.value = path;
+    pickInput.dispatchEvent(new Event("change", { bubbles: true }));
+  };
 
   const mount = () => document.body.append(edge);
   if (document.body) mount(); else document.addEventListener("DOMContentLoaded", mount);

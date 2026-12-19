@@ -11,6 +11,7 @@ type Options struct {
 	Hidden     bool
 	KeepLoaded bool
 	Background uint32
+	Alive      func() (answered, genuine bool)
 }
 
 // Show findet unter Linux nie ein Fenster.

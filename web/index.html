@@ -40,7 +40,10 @@
     <button class="btn ghost small" id="drawer-close">Schließen</button>
   </div>
   <label class="field">Zielordner
-    <input type="text" id="cfg-target" spellcheck="false">
+    <span class="pick-row">
+      <input type="text" id="cfg-target" spellcheck="false">
+      <button type="button" class="btn ghost small pick" data-pick-folder="cfg-target">Durchsuchen …</button>
+    </span>
   </label>
   <label class="field">Auflösung
     <select id="cfg-dpi">

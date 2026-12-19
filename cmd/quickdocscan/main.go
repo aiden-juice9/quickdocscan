@@ -124,8 +124,8 @@ func runDaemon(o options) error {
 	// Nach einem Neustart gibt Windows den Port manchmal erst nach einem
 	// Augenblick frei, deshalb ein paar Versuche.
 	ln, err := net.Listen("tcp", cfg.Listen)
-	for try := 0; err != nil && try < 10; try++ {
-		time.Sleep(300 * time.Millisecond)
+	for try := 0; err != nil && try < 30; try++ {
+		time.Sleep(500 * time.Millisecond)
 		ln, err = net.Listen("tcp", cfg.Listen)
 	}
 	if err != nil {
@@ -272,6 +272,7 @@ func runUI(o options) error {
 		Hidden:     o.hidden,
 		KeepLoaded: cfg.KeepWindowLoaded,
 		Background: windowBackground,
+		Alive:      func() (bool, bool) { return check(cfg.Listen, token) },
 	})
 	if err != nil && !o.hidden {
 		// Ohne WebView2 tut es der Standardbrowser.

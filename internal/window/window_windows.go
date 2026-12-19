@@ -12,6 +12,7 @@
 package window
 
 import (
+	"encoding/json"
 	"errors"
 	"runtime"
 	"strings"
@@ -37,6 +38,12 @@ type Options struct {
 	// Background ist die Farbe des leeren Fensters (0xRRGGBB), bis die
 	// Seite gezeichnet ist.
 	Background uint32
+	// Alive prüft, ob unter der Adresse der eigene Dienst antwortet.
+	// answered: Dort lauscht etwas. genuine: Es ist der eigene Dienst.
+	// Das Fenster fragt jede Sekunde. Antwortet der Dienst nicht mehr
+	// oder ein fremdes Programm, ersetzt es die Seite durch einen
+	// Hinweis. So schickt es sein Zugriffs-Cookie an niemanden sonst.
+	Alive func() (answered, genuine bool)
 }
 
 var (
@@ -89,6 +96,9 @@ const (
 	wmNCCalcSize    = 0x0083
 	wmNCLButtonDown = 0x00A1
 	wmMoving        = 0x0216
+	wmApp           = 0x8000
+	wmOnline        = wmApp + 1 // wparam 1: Dienst ist da, 0: Dienst fehlt
+	wmPickFolder    = wmApp + 2 // Ordnerdialog zeigen
 
 	wsOverlappedWindow = 0x00CF0000
 
@@ -158,6 +168,10 @@ var (
 	hwnd       uintptr
 	keepLoaded bool
 	msgShow    uint32
+	pageURL    string
+	pickStart  string // Ordner, in dem der Ordnerdialog beginnt
+	online     = true
+	background uint32
 	lastDown   time.Time
 	lastPos    point
 )
@@ -217,7 +231,7 @@ func Open(url, dataDir string, o Options) error {
 	}
 
 	runtime.LockOSThread()
-	keepLoaded = o.KeepLoaded
+	keepLoaded, pageURL, background = o.KeepLoaded, url, o.Background
 	procSetDpiAwareness.Call(^uintptr(3)) // PER_MONITOR_AWARE_V2
 
 	instance, _, _ := procGetModuleHandle.Call(0)
@@ -256,6 +270,10 @@ func Open(url, dataDir string, o Options) error {
 	}
 	// Den Rahmen neu berechnen lassen, jetzt ohne Titelleiste.
 	procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, swpFrameChanged|swpNoMoveSizeZ)
+	// Der erste ShowWindow-Aufruf eines Prozesses folgt den Vorgaben
+	// des Starters und nicht dem Aufrufer. Dieser Aufruf verbraucht
+	// das, damit das spätere Einblenden sicher wirkt.
+	procShowWindow.Call(hwnd, swHide)
 	if !o.Hidden {
 		// Sofort zeigen: Die leere Fläche hat schon die Farbe der Seite.
 		procShowWindow.Call(hwnd, swShow)
@@ -292,6 +310,9 @@ func Open(url, dataDir string, o Options) error {
 		b.Focus()
 	}
 	b.Navigate(url)
+	if o.Alive != nil {
+		go watch(o.Alive)
+	}
 
 	var msg message
 	for {
@@ -359,9 +380,85 @@ func wndProc(h, msg, wparam, lparam uintptr) uintptr {
 	case msgShow:
 		show()
 		return 0
+	case wmOnline:
+		setOnline(wparam != 0)
+		return 0
+	case wmPickFolder:
+		if path, ok := pickFolder(h, pickStart); ok && browser != nil {
+			quoted, _ := json.Marshal(path)
+			browser.Eval("window.__folderPicked&&window.__folderPicked(" + string(quoted) + ")")
+		}
+		return 0
 	}
 	ret, _, _ := procDefWindowProc.Call(h, msg, wparam, lparam)
 	return ret
+}
+
+// watch läuft neben dem Fenster und meldet ihm, ob der eigene Dienst
+// antwortet. Ein fremdes Programm auf dem Port zählt sofort, eine
+// ausbleibende Antwort erst beim zweiten Mal.
+func watch(alive func() (answered, genuine bool)) {
+	misses := 0
+	for {
+		time.Sleep(time.Second)
+		answered, genuine := alive()
+		switch {
+		case genuine:
+			misses = 0
+			procPostMessage.Call(hwnd, wmOnline, 1, 0)
+		case answered:
+			procPostMessage.Call(hwnd, wmOnline, 0, 0)
+		default:
+			if misses++; misses >= 2 {
+				procPostMessage.Call(hwnd, wmOnline, 0, 0)
+			}
+		}
+	}
+}
+
+// setOnline wechselt zwischen der Seite des Dienstes und dem Hinweis.
+func setOnline(now bool) {
+	if now == online || browser == nil {
+		return
+	}
+	online = now
+	if now {
+		browser.Navigate(pageURL)
+		return
+	}
+	browser.NavigateToString(offlinePage(background))
+}
+
+// offlinePage ist eine Seite ohne Verbindung zum Dienst. Sie lässt sich
+// verschieben und schließen.
+func offlinePage(bg uint32) string {
+	color := "#" + strings.ToUpper(hex6(bg))
+	return `<!doctype html><html lang="de"><meta charset="utf-8"><title>Quick Document Scan</title>
+<style>
+html,body{height:100%;margin:0}
+body{background:` + color + `;color:#1d1c1a;font:15px/1.5 "Segoe UI",system-ui,sans-serif;display:grid;place-items:center;user-select:none}
+main{text-align:center;max-width:30em;padding:24px}
+h1{font-size:20px;margin:0 0 8px}
+p{margin:0 0 20px}
+button{font:inherit;padding:8px 18px;border:1px solid currentColor;border-radius:6px;background:none;color:inherit;cursor:pointer}
+</style>
+<body><main><h1>Der Dienst läuft nicht</h1>
+<p>Die Verbindung zum Scan-Dienst ist weg. Sobald er wieder läuft, erscheint hier die Oberfläche.</p>
+<button id="x">Fenster schließen</button></main>
+<script>
+document.getElementById("x").onclick = () => window.winAction("quit");
+document.addEventListener("mousedown", (e) => { if (e.button === 0 && !e.target.closest("button")) window.winAction("drag"); });
+</script></body></html>`
+}
+
+func hex6(v uint32) string {
+	const digits = "0123456789abcdef"
+	out := make([]byte, 6)
+	for i := 5; i >= 0; i-- {
+		out[i] = digits[v&0xF]
+		v >>= 4
+	}
+	return string(out)
 }
 
 func show() {
@@ -435,6 +532,13 @@ func toggleMaximize() {
 func onMessage(msg string) {
 	name, ok := strings.CutPrefix(msg, "win:")
 	if !ok {
+		return
+	}
+	if start, ok := strings.CutPrefix(name, "pick-folder:"); ok {
+		// Der Dialog hat eine eigene Nachrichtenschleife. Er startet
+		// deshalb erst, wenn diese Nachricht der Seite abgearbeitet ist.
+		pickStart = start
+		procPostMessage.Call(hwnd, wmPickFolder, 0, 0)
 		return
 	}
 	switch name {

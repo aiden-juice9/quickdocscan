@@ -69,8 +69,9 @@ func spawn(args ...string) error {
 		return err
 	}
 	cmd := exec.Command(exe, args...)
+	// Ohne Konsole und unabhängig vom Starter. Kein HideWindow: Das
+	// würde dem Fensterprozess das erste Einblenden verbieten.
 	cmd.SysProcAttr = &syscall.SysProcAttr{
-		HideWindow:    true,
 		CreationFlags: windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP,
 	}
 	if err := cmd.Start(); err != nil {
