@@ -326,8 +326,8 @@ func (s *Scanner) Status() (Status, error) {
 	return st, nil
 }
 
-// Start setzt die Scanparameter und beginnt den Einzug.
-func (s *Scanner) Start(p Params, info Info, caps Caps) error {
+// SetParams überträgt die Scanparameter, ohne den Einzug zu starten.
+func (s *Scanner) SetParams(p Params, info Info, caps Caps) error {
 	rep, err := s.command("PARA", p.encode(info, caps), s.IOTimeout)
 	if err != nil {
 		return err
@@ -335,7 +335,15 @@ func (s *Scanner) Start(p Params, info Info, caps Caps) error {
 	if t, ok := rep.find(rep.Header, "par"); ok && !t.Is("OK") {
 		return fmt.Errorf("esci2: Gerät lehnt die Scanparameter ab (%s)", t)
 	}
-	rep, err = s.command("TRDT", nil, s.IOTimeout)
+	return nil
+}
+
+// Start setzt die Scanparameter und beginnt den Einzug.
+func (s *Scanner) Start(p Params, info Info, caps Caps) error {
+	if err := s.SetParams(p, info, caps); err != nil {
+		return err
+	}
+	rep, err := s.command("TRDT", nil, s.IOTimeout)
 	if err != nil {
 		return err
 	}

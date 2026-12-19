@@ -171,6 +171,21 @@ func probe(args []string) error {
 	show("CAPA", caps.Raw, err)
 	st, err := sc.Status()
 	show("STAT", st.Raw, err)
+
+	// Nimmt das Gerät die Parameter an, mit denen der Dienst scannt?
+	// Ohne TRDT bewegt sich dabei nichts.
+	cfg := app.DefaultConfig()
+	for _, duplex := range []bool{true, false} {
+		p := cfg.Scan.Params()
+		p.Duplex = duplex
+		err := sc.SetParams(p, info, caps)
+		side := map[bool]string{true: "beidseitig", false: "einseitig"}[duplex]
+		if err != nil {
+			fmt.Printf("\nPARA %d dpi %s: FEHLER %v\n", p.DPI, side, err)
+		} else {
+			fmt.Printf("\nPARA %d dpi %s: angenommen\n", p.DPI, side)
+		}
+	}
 	if err := sc.Unlock(); err != nil {
 		fmt.Println("FIN FEHLER:", err)
 	}

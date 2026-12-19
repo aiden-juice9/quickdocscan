@@ -389,8 +389,10 @@ func (a *App) StopScan() {
 	}
 }
 
-func (a *App) params() esci2.Params {
-	c := a.Config().Scan
+func (a *App) params() esci2.Params { return a.Config().Scan.Params() }
+
+// Params übersetzt die Einstellungen in Scanparameter.
+func (c ScanConfig) Params() esci2.Params {
 	p := esci2.Params{
 		Duplex: c.Duplex, Mode: esci2.Color, DPI: c.DPI, JPEGQuality: c.JPEGQuality,
 		WidthMM: c.PageWidthMM, HeightMM: c.PageHeightMM, Skew: c.Deskew,
