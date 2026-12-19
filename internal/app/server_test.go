@@ -61,8 +61,13 @@ func TestGuard(t *testing.T) {
 		}
 	}
 
-	if c := do("GET", "/api/state", cookie).Code; c != http.StatusOK {
-		t.Errorf("mit Cookie: %d", c)
+	st := do("GET", "/api/state", cookie)
+	if st.Code != http.StatusOK {
+		t.Errorf("mit Cookie: %d", st.Code)
+	}
+	// Ohne Dokumente muss eine leere Liste kommen, kein null.
+	if !strings.Contains(st.Body.String(), `"docs":[]`) {
+		t.Errorf("Leerzustand ohne leere Dokumentenliste: %.200s", st.Body.String())
 	}
 	if c := do("GET", "/api/state", func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+token) }).Code; c != http.StatusOK {
 		t.Errorf("mit Authorization-Kopf: %d", c)

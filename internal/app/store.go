@@ -204,7 +204,7 @@ func (s *Store) Update(docID string, fn func(d *Doc) error) error {
 func (s *Store) Snapshot(limit int) []Doc {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out []Doc
+	out := []Doc{} // nie nil: Die Oberfläche erwartet eine Liste
 	for i := len(s.docs) - 1; i >= 0 && len(out) < limit; i-- {
 		out = append(out, s.docs[i].clone())
 	}

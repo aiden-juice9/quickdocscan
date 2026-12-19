@@ -254,9 +254,19 @@ let again = false;
 async function refresh() {
   if (loading) { again = true; return; }
   loading = true;
+  let next = null;
   try {
     const res = await fetch("/api/state");
-    state = await res.json();
+    if (!res.ok) throw new Error("Status " + res.status);
+    next = await res.json();
+  } catch (e) {
+    $("status").className = "status disconnected";
+    $("status-text").textContent = "Dienst nicht erreichbar";
+  }
+  if (next) try {
+    next.docs = next.docs || [];
+    for (const doc of next.docs) doc.pages = doc.pages || [];
+    state = next;
     renderDevice();
     renderDocs();
     renderConfig();
@@ -268,8 +278,10 @@ async function refresh() {
       toast(state.notice.text, state.notice.level);
     }
   } catch (e) {
+    // Ein Fehler in der Darstellung ist kein Verbindungsproblem.
+    console.error(e);
     $("status").className = "status disconnected";
-    $("status-text").textContent = "Dienst nicht erreichbar";
+    $("status-text").textContent = "Fehler in der Oberfläche: " + e.message;
   }
   loading = false;
   if (again) { again = false; refresh(); }

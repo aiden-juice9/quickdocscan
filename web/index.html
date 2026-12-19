@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="bar">
+<header class="bar" data-drag>
   <div class="brand">Quick Document Scan</div>
   <div class="status" id="status"><span class="dot"></span><span id="status-text">Verbinde …</span></div>
   <div class="spacer"></div>
@@ -16,6 +16,11 @@
   <button class="btn ghost" id="btn-settings">Einstellungen</button>
   <button class="btn stop" id="btn-stop" disabled>Stopp</button>
   <button class="btn go" id="btn-start" disabled>Scannen</button>
+  <div class="winctl" data-nodrag>
+    <button data-win="min" aria-label="Minimieren"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></button>
+    <button data-win="max" aria-label="Maximieren"><svg class="i-max" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg><svg class="i-restore" viewBox="0 0 10 10"><rect x=".5" y="2.5" width="7" height="7"/><path d="M2.5 2.5v-2h7v7h-2"/></svg></button>
+    <button data-win="close" aria-label="Schließen"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+  </div>
 </header>
 
 <section class="sim" id="sim" hidden>
@@ -61,6 +66,7 @@
 <div class="lightbox" id="lightbox" hidden><img id="lightbox-img" alt="Seite in voller Größe"></div>
 <div class="toast" id="toast" hidden></div>
 
+<script src="window.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

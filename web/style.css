@@ -184,3 +184,14 @@ main { padding: 18px; display: flex; flex-direction: column; gap: 16px; }
 .toast.error { background: var(--stop); }
 
 [hidden] { display: none !important; }
+
+/* Randloses Fenster: Die Kopfzeile ist die Titelleiste. */
+.bar { user-select: none; }
+.winctl { display: none; align-self: stretch; margin: -10px -18px -10px 6px; }
+.in-window .winctl { display: flex; }
+.winctl button { width: 46px; border: 0; background: none; color: inherit; display: grid; place-items: center; cursor: default; }
+.winctl button:hover { background: rgba(0, 0, 0, .08); }
+.winctl button[data-win="close"]:hover { background: #c42b1c; color: #fff; }
+.winctl svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.winctl .i-restore, .maximized .winctl .i-max { display: none; }
+.maximized .winctl .i-restore { display: block; }
