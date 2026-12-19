@@ -151,5 +151,13 @@
   "offline.close": "Close window",
 
   "folder.title": "Target folder for the scans",
-  "folder.ok": "Select folder"
+  "folder.ok": "Select folder",
+
+  "install.ask": "Install {name} for this user account?",
+  "install.autostart": "The program will start with Windows and wait for the scan button.",
+  "install.failed": "The installation failed:",
+  "uninstall.ask": "Remove {name}?",
+  "uninstall.kept": "Your settings and scanned documents are kept.",
+  "uninstall.done": "{name} has been removed.",
+  "shortcut.description": "Scan at the press of a button"
 }

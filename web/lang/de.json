@@ -151,5 +151,13 @@
   "offline.close": "Fenster schließen",
 
   "folder.title": "Zielordner für die Scans",
-  "folder.ok": "Ordner wählen"
+  "folder.ok": "Ordner wählen",
+
+  "install.ask": "{name} für dieses Benutzerkonto installieren?",
+  "install.autostart": "Das Programm startet künftig mit Windows und wartet auf die Scan-Taste.",
+  "install.failed": "Die Installation ist fehlgeschlagen:",
+  "uninstall.ask": "{name} entfernen?",
+  "uninstall.kept": "Einstellungen und gescannte Dokumente bleiben erhalten.",
+  "uninstall.done": "{name} ist entfernt.",
+  "shortcut.description": "Scannen mit einem Tastendruck"
 }

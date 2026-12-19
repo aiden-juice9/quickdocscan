@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -97,6 +99,30 @@ func TestCheckTargetDir(t *testing.T) {
 	for _, bad := range []string{"", `\\server\share\scans`, "//server/share", "http://example.com/x", "scans", `..\scans`} {
 		if CheckTargetDir(bad) == nil {
 			t.Errorf("%q was accepted", bad)
+		}
+	}
+}
+
+// ReadLanguage reads the setting and creates no file.
+func TestReadLanguage(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if got := ReadLanguage(path); got != i18n.Auto {
+		t.Errorf("missing file: %q", got)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("ReadLanguage created the settings file")
+	}
+	for content, want := range map[string]string{
+		"language = \"de\"\n[scan]\ndpi = 300\n": "de",
+		"target_dir = 'C:\\Scans'\n":             i18n.Auto,
+		"language = \"\"\n":                      i18n.Auto,
+		"language = \n":                          i18n.Auto,
+	} {
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := ReadLanguage(path); got != want {
+			t.Errorf("%q: %q, want %q", content, got, want)
 		}
 	}
 }

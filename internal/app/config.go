@@ -132,6 +132,20 @@ func LoadConfig(path string) (Config, error) {
 	return cfg, cfg.Validate()
 }
 
+// ReadLanguage returns the language setting from the settings file. It
+// returns i18n.Auto if the file is missing, not readable or has no such
+// setting. It does not create the file.
+func ReadLanguage(path string) string {
+	var in struct {
+		Language string `toml:"language"`
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || toml.Unmarshal(b, &in) != nil || in.Language == "" {
+		return i18n.Auto
+	}
+	return in.Language
+}
+
 func SaveConfig(path string, cfg Config) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err

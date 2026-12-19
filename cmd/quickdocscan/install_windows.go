@@ -16,6 +16,9 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"quickdocscan/internal/app"
+	"quickdocscan/internal/i18n"
 )
 
 // Per-user installation, no administrator rights:
@@ -39,23 +42,18 @@ func shortcutPath() string {
 	return filepath.Join(os.Getenv("APPDATA"), `Microsoft\Windows\Start Menu\Programs`, appName+".lnk")
 }
 
-var (
-	procUILanguage = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetUserDefaultUILanguage")
-	procMessageBox = windows.NewLazySystemDLL("user32.dll").NewProc("MessageBoxW")
-)
+var procMessageBox = windows.NewLazySystemDLL("user32.dll").NewProc("MessageBoxW")
 
-// german reports whether the user's Windows display language is German.
-func german() bool {
-	id, _, _ := procUILanguage.Call()
-	return id&0x3FF == 0x07
-}
-
-// say returns de for a German display language and en otherwise.
-func say(de, en string) string {
-	if german() {
-		return de
+// dialogLang returns the texts and the language of the installer dialogs
+// and of the shortcut: the language setting in config.toml if it names an
+// available language, otherwise the display language of the system.
+func dialogLang() (*i18n.Bundle, string) {
+	b := i18n.Default()
+	setting := i18n.Auto
+	if dirs, err := app.DefaultDirs(); err == nil {
+		setting = app.ReadLanguage(dirs.ConfigFile())
 	}
-	return en
+	return b, b.Resolve(setting)
 }
 
 const (
@@ -85,14 +83,13 @@ func isSetup() bool {
 
 // setup asks for confirmation, installs and reports a failure in a dialog.
 func setup() error {
-	ask := say(
-		appName+" für dieses Benutzerkonto installieren?\n\nDas Programm startet künftig mit Windows und wartet auf die Scan-Taste.",
-		"Install "+appName+" for this user account?\n\nThe program will start with Windows and wait for the scan button.")
+	b, lang := dialogLang()
+	ask := b.T(lang, "install.ask", "name", appName) + "\n\n" + b.T(lang, "install.autostart")
 	if messageBox(ask, mbYesNo|mbQuestion) != idYes {
 		return nil
 	}
 	if err := install(nil); err != nil {
-		messageBox(say("Die Installation ist fehlgeschlagen:\n\n", "The installation failed:\n\n")+err.Error(), mbOK|mbError)
+		messageBox(b.T(lang, "install.failed")+"\n\n"+err.Error(), mbOK|mbError)
 		return err
 	}
 	return nil
@@ -157,12 +154,13 @@ func install(args []string) error {
 			return err
 		}
 	}
-	if err := writeShortcut(shortcutPath(), dst, dir); err != nil {
+	b, lang := dialogLang()
+	if err := writeShortcut(shortcutPath(), dst, dir, b.T(lang, "shortcut.description")); err != nil {
 		return err
 	}
 
-	fmt.Println(say("Installiert:", "Installed:"), dst)
-	fmt.Println(say("Startmenü-Eintrag:", "Start menu entry:"), shortcutPath())
+	fmt.Println("Installed:", dst)
+	fmt.Println("Start menu entry:", shortcutPath())
 	if *noStart {
 		return nil
 	}
@@ -177,11 +175,10 @@ func uninstall(args []string) error {
 	quiet := fs.Bool("quiet", false, "no confirmation and no message")
 	fs.Parse(args)
 
-	keep := say(
-		"Einstellungen und gescannte Dokumente bleiben erhalten.",
-		"Your settings and scanned documents are kept.")
+	b, lang := dialogLang()
+	kept := b.T(lang, "uninstall.kept")
 	if !*quiet {
-		ask := say(appName+" entfernen?\n\n", "Remove "+appName+"?\n\n") + keep
+		ask := b.T(lang, "uninstall.ask", "name", appName) + "\n\n" + kept
 		if messageBox(ask, mbYesNo|mbQuestion) != idYes {
 			return nil
 		}
@@ -222,9 +219,9 @@ func uninstall(args []string) error {
 		os.Remove(dir)
 	}
 
-	fmt.Println(say("Entfernt.", "Removed."), keep)
+	fmt.Println("Removed. Your settings and scanned documents are kept.")
 	if !*quiet {
-		messageBox(say(appName+" ist entfernt.\n\n", appName+" has been removed.\n\n")+keep, mbOK|mbInfo)
+		messageBox(b.T(lang, "uninstall.done", "name", appName)+"\n\n"+kept, mbOK|mbInfo)
 	}
 	return nil
 }
@@ -266,14 +263,14 @@ func copyFile(src, dst string) error {
 }
 
 // writeShortcut creates a .lnk file through the Windows Script Host. The
-// paths are passed in environment variables.
-func writeShortcut(link, target, dir string) error {
+// paths and the description are passed in environment variables.
+func writeShortcut(link, target, dir, description string) error {
 	const ps = `$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:QDS_LINK);` +
 		`$s.TargetPath=$env:QDS_TARGET;$s.WorkingDirectory=$env:QDS_DIR;` +
 		`$s.IconLocation=$env:QDS_TARGET+',0';$s.Description=$env:QDS_TEXT;$s.Save()`
 	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps)
 	cmd.Env = append(os.Environ(), "QDS_LINK="+link, "QDS_TARGET="+target, "QDS_DIR="+dir,
-		"QDS_TEXT="+say("Scannen mit einem Tastendruck", "Scan at the press of a button"))
+		"QDS_TEXT="+description)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%s: %v: %s", link, err, strings.TrimSpace(string(out)))
