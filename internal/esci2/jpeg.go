@@ -7,8 +7,8 @@ import (
 
 var errNoSOF = errors.New("esci2: JPEG ohne Bildkopf")
 
-// sofOffset sucht den Bildkopf (SOF0–SOF2) und liefert die Position der
-// Höhenangabe.
+// sofOffset finds the frame header (SOF0–SOF2) and returns the offset of
+// its height field.
 func sofOffset(jpeg []byte) (int, error) {
 	if len(jpeg) < 4 || jpeg[0] != 0xFF || jpeg[1] != 0xD8 {
 		return 0, errNoSOF
@@ -42,7 +42,7 @@ func sofOffset(jpeg []byte) (int, error) {
 	return 0, errNoSOF
 }
 
-// JPEGSize liest Breite, Höhe und Kanalzahl aus dem Bildkopf.
+// JPEGSize reads width, height and channel count from the frame header.
 func JPEGSize(jpeg []byte) (w, h, channels int) {
 	o, err := sofOffset(jpeg)
 	if err != nil {
@@ -54,17 +54,17 @@ func JPEGSize(jpeg []byte) (w, h, channels int) {
 	return w, h, channels
 }
 
-// FixJPEGHeight trägt die tatsächliche Seitenhöhe in den Bildkopf ein.
-// Der Scanner schreibt beim Start die angeforderte Höhe hinein und kennt
-// die echte erst am Blattende. Kürzere Blätter hätten sonst einen grauen
-// Rest am unteren Rand.
+// FixJPEGHeight writes the actual page height into the frame header and
+// reports whether it changed the header. The scanner writes the requested
+// height there at the start of a page and reports the actual height at
+// the end of the sheet.
 func FixJPEGHeight(jpeg []byte, height int) bool {
 	o, err := sofOffset(jpeg)
 	if err != nil || height <= 0 || height > 0xFFFF {
 		return false
 	}
-	// Nur kürzen: Eine 0 im Kopf heißt „Höhe folgt später“, alles andere
-	// ist die angeforderte Obergrenze.
+	// Only shortens: a 0 in the header means "height follows later", any
+	// other value is the requested upper limit.
 	if cur := int(binary.BigEndian.Uint16(jpeg[o:])); cur != 0 && height >= cur {
 		return false
 	}

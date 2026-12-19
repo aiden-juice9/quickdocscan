@@ -1,9 +1,9 @@
-// Package esci2 spricht das Epson-Scannerprotokoll ESC/I-2.
+// Package esci2 implements the Epson scanner protocol ESC/I-2.
 //
-// Aufbau einer Anfrage: 12 Byte Kopf ("CMD x0000000", die Zahl ist die Länge
-// des Parameterblocks in Hex), danach der Parameterblock. Die Antwort beginnt
-// immer mit 64 Byte: derselbe 12-Byte-Kopf mit der Länge des folgenden
-// Datenblocks, danach Einträge der Form "#XXXwert", aufgefüllt mit "#---".
+// A request is a 12-byte header ("CMD x0000000", the number is the length
+// of the parameter block in hex) followed by the parameter block. A reply
+// starts with 64 bytes: the same 12-byte header with the length of the
+// data block that follows, then entries "#XXXvalue", padded with "#---".
 package esci2
 
 import (
@@ -18,7 +18,7 @@ const (
 	replyLen  = 64
 )
 
-// Token ist ein Eintrag "#XXX…" aus einem Antwortblock.
+// Token is one "#XXX…" entry of a reply block.
 type Token struct {
 	Name  string
 	Value []byte
@@ -26,7 +26,7 @@ type Token struct {
 
 func (t Token) String() string { return "#" + t.Name + string(t.Value) }
 
-// Is prüft, ob der Wert mit dem Schlüsselwort beginnt.
+// Is reports whether the value starts with keyword.
 func (t Token) Is(keyword string) bool { return bytes.HasPrefix(t.Value, []byte(keyword)) }
 
 func buildHeader(cmd string, payloadLen int) []byte {
@@ -66,9 +66,9 @@ func isDec(b []byte) bool {
 	return len(b) > 0
 }
 
-// unitLen liefert die Länge des Wertfelds, das bei b beginnt. Felder sind
-// 4 Byte (Schlüsselwort, dNNN), 8 Byte (iNNNNNNN, xNNNNNNN) oder ein
-// Binärfeld mit Längenangabe (hNNN + NNN Byte).
+// unitLen returns the length of the value field that starts at b. Fields
+// are 4 bytes (keyword, dNNN), 8 bytes (iNNNNNNN, xNNNNNNN) or a binary
+// field with a length prefix (hNNN + NNN bytes).
 func unitLen(b []byte) int {
 	if len(b) >= 4 && b[0] == 'h' && isHex(b[1:4]) {
 		n, _ := strconv.ParseUint(string(b[1:4]), 16, 32)
@@ -81,14 +81,14 @@ func unitLen(b []byte) int {
 		return 8
 	}
 	n := min(4, len(b))
-	// Ein Schlüsselwort endet spätestens am nächsten '#'.
+	// A keyword ends at the next '#' at the latest.
 	if i := bytes.IndexByte(b[:n], '#'); i >= 0 {
 		return i
 	}
 	return n
 }
 
-// parseTokens zerlegt einen Antwortblock in seine Einträge.
+// parseTokens splits a reply block into its entries.
 func parseTokens(b []byte) []Token {
 	var out []Token
 	p := 0
@@ -118,7 +118,7 @@ func parseTokens(b []byte) []Token {
 	return out
 }
 
-// Units zerlegt den Wert in seine Felder.
+// Units splits the value into its fields.
 func (t Token) Units() [][]byte {
 	var out [][]byte
 	b := t.Value
@@ -133,7 +133,7 @@ func (t Token) Units() [][]byte {
 	return out
 }
 
-// decodeInt liest ein Zahlenfeld (dNNN, iNNNNNNN, xNNNNNNN).
+// decodeInt reads a numeric field (dNNN, iNNNNNNN, xNNNNNNN).
 func decodeInt(u []byte) (int, bool) {
 	switch {
 	case len(u) == 4 && u[0] == 'd' && isDec(u[1:]):
@@ -149,7 +149,7 @@ func decodeInt(u []byte) (int, bool) {
 	return 0, false
 }
 
-// Ints liefert alle Zahlenfelder des Werts in Reihenfolge.
+// Ints returns all numeric fields of the value in order.
 func (t Token) Ints() []int {
 	var out []int
 	for _, u := range t.Units() {
@@ -160,7 +160,7 @@ func (t Token) Ints() []int {
 	return out
 }
 
-// Text liest ein Binärfeld (hNNN…) als Text ohne Leerzeichen am Ende.
+// Text reads a binary field (hNNN…) as text without trailing spaces.
 func (t Token) Text() string {
 	for _, u := range t.Units() {
 		if len(u) >= 4 && u[0] == 'h' && isHex(u[1:4]) {

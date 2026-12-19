@@ -30,8 +30,8 @@ func fonts() (*opentype.Font, *opentype.Font) {
 	return regular, bold_
 }
 
-// paper liefert ein leeres A4-Blatt mit leichtem Rauschen, wie es ein
-// echter Scan von weißem Papier hat.
+// paper returns a blank A4 sheet with slight noise, like a real scan of
+// white paper.
 func paper(dpi int, seed int64) *image.RGBA {
 	w := int(210/25.4*float64(dpi)+0.5) &^ 7
 	h := int(297/25.4*float64(dpi) + 0.5)
@@ -50,10 +50,10 @@ func encodeJPEG(img image.Image) []byte {
 	return b.Bytes()
 }
 
-// BlankPage ist eine leere Seite.
+// BlankPage returns a blank page.
 func BlankPage(dpi int) []byte { return encodeJPEG(paper(dpi, 7)) }
 
-// TextPage setzt eine Überschrift und Fließtext auf ein A4-Blatt.
+// TextPage renders a heading and body text onto an A4 sheet.
 func TextPage(dpi int, title string, body []string) []byte {
 	img := paper(dpi, int64(len(title)))
 	reg, bld := fonts()
@@ -67,7 +67,7 @@ func TextPage(dpi int, title string, body []string) []byte {
 	d.Dot = fixed.P(mm(25), mm(35))
 	d.DrawString(title)
 
-	// Trennlinie unter der Überschrift.
+	// Rule below the heading.
 	draw.Draw(img, image.Rect(mm(25), mm(39), mm(185), mm(39)+max(2, dpi/150)), ink, image.Point{}, draw.Src)
 
 	d.Face = text
@@ -95,9 +95,9 @@ func TextPage(dpi int, title string, body []string) []byte {
 	return encodeJPEG(img)
 }
 
-// DemoStack liefert einen Stapel aus zwei Dokumenten mit einem leeren
-// Trennblatt dazwischen: eine zweiseitige Rechnung (Rückseiten leer) und
-// einen beidseitig bedruckten Brief.
+// DemoStack returns a stack of two documents with a blank separator
+// sheet between them: a two-page invoice (blank back sides) and a
+// contract printed on both sides.
 func DemoStack(dpi int) []Sheet {
 	blank := BlankPage(dpi)
 	return []Sheet{

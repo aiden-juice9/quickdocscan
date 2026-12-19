@@ -8,8 +8,8 @@ import (
 
 var procCreateIcon = windows.NewLazySystemDLL("user32.dll").NewProc("CreateIconFromResourceEx")
 
-// Handle legt ein Windows-Symbol (HICON) in der gewünschten Kantenlänge
-// an. Das Ergebnis ist 0, wenn das nicht gelingt.
+// Handle creates a Windows icon (HICON) with the given edge length. It
+// returns 0 on failure.
 func Handle(size int) uintptr {
 	data := Entry(size)
 	if len(data) == 0 {

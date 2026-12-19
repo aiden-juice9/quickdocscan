@@ -8,14 +8,14 @@ import (
 	"time"
 )
 
-// Transport ist die Verbindung zum Gerät. Write und Read gehen über die
-// Bulk-Endpunkte, ReadInterrupt über den Interrupt-Endpunkt (Tasten).
+// Transport is the connection to the device. Write and Read use the bulk
+// endpoints, ReadInterrupt the interrupt endpoint (buttons).
 type Transport interface {
 	Write(p []byte) error
-	// Read liest höchstens len(p) Byte aus einer Übertragung.
+	// Read reads at most len(p) bytes from one transfer.
 	Read(p []byte, timeout time.Duration) (int, error)
-	// ReadInterrupt wartet auf ein Ereignispaket. Ohne Ereignis endet es
-	// mit ErrTimeout.
+	// ReadInterrupt waits for an event packet. Without an event it
+	// returns ErrTimeout.
 	ReadInterrupt(p []byte, timeout time.Duration) (int, error)
 	Close() error
 }
@@ -25,7 +25,7 @@ var (
 	ErrBusy    = errors.New("esci2: Gerät beschäftigt")
 )
 
-// DeviceError ist ein vom Gerät gemeldeter Fehler, etwa Papierstau.
+// DeviceError is an error reported by the device, such as a paper jam.
 type DeviceError struct {
 	Part  string // ADF, FB, TPU
 	Cause string // PE, PJ, OPN, DFED, …
@@ -47,7 +47,7 @@ func (e *DeviceError) Error() string {
 	return fmt.Sprintf("Scanner: %s (%s)", text, e.Part)
 }
 
-// IsPaperEmpty meldet, ob der Einzug leer ist.
+// IsPaperEmpty reports whether the feeder is empty.
 func (e *DeviceError) IsPaperEmpty() bool { return e.Cause == "PE" }
 
 func parseDeviceError(t Token) *DeviceError {
@@ -62,18 +62,18 @@ func parseDeviceError(t Token) *DeviceError {
 	return e
 }
 
-// Scanner führt Befehle auf einem Transport aus.
+// Scanner runs commands on a Transport.
 type Scanner struct {
 	t      Transport
 	locked bool
 
-	// Trace bekommt jede gesendete und empfangene Nachricht, wenn gesetzt.
+	// Trace, if set, receives every message sent and received.
 	Trace func(dir string, data []byte)
 
 	IOTimeout time.Duration
-	// BusyTimeout: So lange wiederholt der Scanner einen Befehl, auf den
-	// das Gerät mit „beschäftigt“ antwortet. Nach einem Scan wirft der
-	// DS-410 noch das Blatt aus und nimmt so lange nichts an.
+	// BusyTimeout is how long the scanner repeats a command that the
+	// device answers with nrdBUSY. The DS-410 answers that way while it
+	// ejects the last sheet after a scan.
 	BusyTimeout time.Duration
 }
 
@@ -110,17 +110,14 @@ func (s *Scanner) readFull(n int, timeout time.Duration) ([]byte, error) {
 	return buf, nil
 }
 
-// Lock schaltet das Gerät in den ESC/I-2-Modus (FS X).
+// Lock switches the device into ESC/I-2 mode (FS X).
 //
-// Antwortet das Gerät nicht mit ACK, steckt es meist noch in einer alten
-// Sitzung, die nicht sauber beendet wurde. Dann räumt Lock auf (resync)
-// und versucht es noch einmal.
+// A device that does not answer with ACK is usually still in a session
+// that was never ended. Lock then runs resync and sends FS X once more.
 func (s *Scanner) Lock() error {
 	if s.locked {
 		return nil
 	}
-	// Im Normalfall kostet das keine Wartezeit: Die erste Antwort ist
-	// das ACK.
 	err := s.enter(2 * time.Second)
 	if err == nil || errors.Is(err, ErrBusy) {
 		return err
@@ -130,7 +127,7 @@ func (s *Scanner) Lock() error {
 	return s.enter(5 * time.Second)
 }
 
-// enter schickt FS X und wartet auf die Bestätigung.
+// enter sends FS X and waits for the acknowledgement.
 func (s *Scanner) enter(timeout time.Duration) error {
 	if err := s.write([]byte{0x1C, 'X'}); err != nil {
 		return err
@@ -150,7 +147,7 @@ func (s *Scanner) enter(timeout time.Duration) error {
 	return fmt.Errorf("esci2: unerwartete Antwort 0x%02x auf FS X", b[0])
 }
 
-// drain liest weg, was das Gerät noch senden wollte.
+// drain reads and discards what the device still has to send.
 func (s *Scanner) drain() int {
 	buf := make([]byte, 4096)
 	total := 0
@@ -167,13 +164,13 @@ func (s *Scanner) drain() int {
 	return total
 }
 
-// resync bringt ein Gerät, das noch im ESC/I-2-Modus steckt, in den
-// Grundzustand zurück.
+// resync returns a device that is still in ESC/I-2 mode to its idle
+// state.
 //
-// Im ESC/I-2-Modus liest das Gerät Köpfe von 12 Byte. Liegt dort ein
-// angefangener Kopf (zum Beispiel die 2 Byte eines FS X), verschiebt sich
-// alles, was folgt. resync füllt deshalb byteweise auf, bis das Gerät
-// antwortet. Dann stimmt die Grenze wieder und FIN beendet die Sitzung.
+// In ESC/I-2 mode the device reads headers of 12 bytes. A partial header
+// (for example the 2 bytes of an FS X) shifts everything that follows.
+// resync sends single bytes until the device answers, which completes
+// the partial header, and then ends the session with FIN.
 func (s *Scanner) resync() {
 	s.drain()
 	for i := 0; i < headerLen; i++ {
@@ -184,7 +181,7 @@ func (s *Scanner) resync() {
 			break
 		}
 	}
-	// FIN wiederholen, solange das Gerät beschäftigt ist.
+	// Repeats FIN while the device answers nrdBUSY.
 	deadline := time.Now().Add(s.BusyTimeout)
 	for {
 		if s.write(buildHeader("FIN ", 0)) != nil {
@@ -208,8 +205,8 @@ func (s *Scanner) resync() {
 	s.drain()
 }
 
-// Unlock beendet den ESC/I-2-Modus (FIN). Danach kann das Gerät wieder
-// Tasten melden und in den Ruhezustand gehen.
+// Unlock ends ESC/I-2 mode (FIN). Outside that mode the device reports
+// button presses and can go to sleep.
 func (s *Scanner) Unlock() error {
 	if !s.locked {
 		return nil
@@ -219,10 +216,10 @@ func (s *Scanner) Unlock() error {
 	return err
 }
 
-// Reply ist die Antwort auf einen Befehl.
+// Reply is the answer to a command.
 type Reply struct {
-	Header []Token // Einträge aus dem 64-Byte-Kopfblock
-	Data   []byte  // Datenblock (Einträge oder Bilddaten)
+	Header []Token // entries of the 64-byte header block
+	Data   []byte  // data block (entries or image data)
 }
 
 func (r *Reply) find(tokens []Token, name string) (Token, bool) {
@@ -234,9 +231,9 @@ func (r *Reply) find(tokens []Token, name string) (Token, bool) {
 	return Token{}, false
 }
 
-// command führt einen Befehl aus. Meldet das Gerät „beschäftigt“,
-// wiederholt es ihn bis zu BusyTimeout lang. Bilddaten (IMG) sind davon
-// ausgenommen, dort entscheidet die Scan-Schleife.
+// command runs a command. While the device answers nrdBUSY, it repeats
+// the command for up to BusyTimeout. IMG is not repeated; its ErrBusy
+// goes back to the caller.
 func (s *Scanner) command(cmd string, payload []byte, timeout time.Duration) (*Reply, error) {
 	deadline := time.Now().Add(s.BusyTimeout)
 	for {
@@ -291,16 +288,16 @@ func (s *Scanner) once(cmd string, payload []byte, timeout time.Duration) (*Repl
 	return rep, nil
 }
 
-// Info sind die festen Geräteeigenschaften.
+// Info holds the fixed properties of the device.
 type Info struct {
 	Product string
 	Version string
 	Serial  string
 
 	HasADF    bool
-	Duplex    bool   // beide Seiten in einem Durchzug
+	Duplex    bool   // both sides in one pass
 	Alignment string // LEFT, CNTR, RIGT
-	// Größte Scanfläche des Einzugs in 1/100 Zoll.
+	// Largest scan area of the feeder in 1/100 inch.
 	MaxWidth, MaxHeight int
 
 	Raw []Token
@@ -345,11 +342,11 @@ func (s *Scanner) Info() (Info, error) {
 	return in, nil
 }
 
-// Caps sind die einstellbaren Fähigkeiten.
+// Caps holds the configurable capabilities of the device.
 type Caps struct {
 	Duplex     bool
-	Skew       bool // Schräglagenkorrektur im Gerät
-	Crop       bool // Zuschnitt im Gerät
+	Skew       bool // skew correction in the device
+	Crop       bool // cropping in the device
 	DoubleFeed bool
 	JPEG       bool
 	MinDPI     int
@@ -396,13 +393,13 @@ func (s *Scanner) Capabilities() (Caps, error) {
 	return c, nil
 }
 
-// Status ist der aktuelle Gerätezustand.
+// Status is the current device state.
 type Status struct {
-	Err *DeviceError // nil, wenn alles in Ordnung ist
+	Err *DeviceError // nil if the device reports no error
 	Raw []Token
 }
 
-// PaperLoaded meldet, ob Papier im Einzug liegt.
+// PaperLoaded reports whether paper is in the feeder.
 func (st Status) PaperLoaded() bool { return st.Err == nil || !st.Err.IsPaperEmpty() }
 
 func (s *Scanner) Status() (Status, error) {
@@ -419,7 +416,7 @@ func (s *Scanner) Status() (Status, error) {
 	return st, nil
 }
 
-// SetParams überträgt die Scanparameter, ohne den Einzug zu starten.
+// SetParams sends the scan parameters without starting the feeder.
 func (s *Scanner) SetParams(p Params, info Info, caps Caps) error {
 	rep, err := s.command("PARA", p.encode(info, caps), s.IOTimeout)
 	if err != nil {
@@ -431,7 +428,7 @@ func (s *Scanner) SetParams(p Params, info Info, caps Caps) error {
 	return nil
 }
 
-// Start setzt die Scanparameter und beginnt den Einzug.
+// Start sets the scan parameters and starts the feeder.
 func (s *Scanner) Start(p Params, info Info, caps Caps) error {
 	if err := s.SetParams(p, info, caps); err != nil {
 		return err
@@ -446,31 +443,31 @@ func (s *Scanner) Start(p Params, info Info, caps Caps) error {
 	return nil
 }
 
-// Cancel bricht den laufenden Scan ab. Das Gerät wirft das Blatt aus.
+// Cancel aborts the running scan. The device ejects the sheet.
 func (s *Scanner) Cancel() error {
 	_, err := s.command("CAN ", nil, s.IOTimeout)
 	return err
 }
 
-// Page ist eine fertig übertragene Seite.
+// Page is a completely transferred page.
 type Page struct {
-	Back   bool   // Rückseite des Blatts
-	JPEG   []byte // Bilddaten wie vom Gerät geliefert
-	Width  int    // tatsächliche Breite in Pixeln laut Gerät, 0 wenn unbekannt
-	Height int    // tatsächliche Höhe in Pixeln laut Gerät, 0 wenn unbekannt
+	Back   bool   // back side of the sheet
+	JPEG   []byte // image data as delivered by the device
+	Width  int    // actual width in pixels as reported by the device, 0 if unknown
+	Height int    // actual height in pixels as reported by the device, 0 if unknown
 }
 
-// Outcome beschreibt, warum ein Scan endete.
+// Outcome describes why a scan ended.
 type Outcome int
 
 const (
-	Finished  Outcome = iota // Einzug leer
-	Cancelled                // Stopp-Taste oder Abbruch durch das Programm
+	Finished  Outcome = iota // feeder empty
+	Cancelled                // stop button or cancelled by the program
 )
 
-// Scan zieht alle Blätter ein und ruft onPage für jede Seite auf, sobald
-// sie vollständig übertragen ist. Der Scanner muss gesperrt sein (Lock).
-// Wird ctx abgebrochen, stoppt der Einzug nach dem laufenden Datenblock.
+// Scan feeds all sheets and calls onPage for each page as soon as it is
+// completely transferred. The scanner must be locked (Lock). When ctx is
+// cancelled, the feeder stops after the current data block.
 func (s *Scanner) Scan(ctx context.Context, p Params, info Info, caps Caps, onPage func(Page)) (Outcome, error) {
 	if err := s.Start(p, info, caps); err != nil {
 		return Finished, err
@@ -485,9 +482,9 @@ func (s *Scanner) Scan(ctx context.Context, p Params, info Info, caps Caps, onPa
 	ended := 0
 	last := false
 
-	// Beim beidseitigen Scan laufen beide Seiten eines Blatts gleichzeitig
-	// ein. Welche zuerst fertig ist, hängt von der Datenmenge ab. Nach
-	// außen gilt immer: erst die Vorderseite, dann die Rückseite.
+	// In a duplex scan both sides of a sheet arrive interleaved. Which one
+	// completes first depends on the amount of data. deliver passes them
+	// on in a fixed order: front side first, then back side.
 	frontDone := false
 	var heldBack *Page
 	deliver := func(pg Page) {
@@ -513,7 +510,7 @@ func (s *Scanner) Scan(ctx context.Context, p Params, info Info, caps Caps, onPa
 				onPage(*heldBack)
 			}
 		}
-		// Blatt vollständig.
+		// Sheet complete.
 		frontDone, heldBack = false, nil
 	}
 

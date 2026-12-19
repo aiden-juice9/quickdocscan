@@ -1,7 +1,6 @@
-// Package pdf schreibt gescannte Seiten als PDF. Die JPEG-Daten des
-// Scanners wandern unverändert hinein (kein erneutes Komprimieren), der
-// erkannte Text liegt unsichtbar über dem Bild und macht die Datei
-// durchsuchbar.
+// Package pdf writes scanned pages as a PDF. The scanner's JPEG data is
+// embedded unchanged (no recompression). The recognized text is placed
+// invisibly over the image and makes the file searchable.
 package pdf
 
 import (
@@ -17,8 +16,8 @@ import (
 	"quickdocscan/internal/esci2"
 )
 
-// Word ist ein erkanntes Wort. Die Koordinaten sind Pixel im gedrehten
-// Bild, also so, wie die Seite angezeigt wird. Ursprung ist oben links.
+// Word is one recognized word. The coordinates are pixels in the rotated
+// image, that is, as the page is displayed. The origin is top left.
 type Word struct {
 	Text       string
 	X, Y, W, H float64
@@ -27,7 +26,7 @@ type Word struct {
 type Page struct {
 	JPEG   []byte
 	DPI    int
-	Rotate int // Drehung im Uhrzeigersinn für die Anzeige: 0, 90, 180, 270
+	Rotate int // clockwise rotation for display: 0, 90, 180, 270
 	Words  []Word
 }
 
@@ -39,7 +38,7 @@ type Meta struct {
 type writer struct {
 	w       *bufio.Writer
 	pos     int64
-	offsets []int64 // Position jedes Objekts, Index = Objektnummer
+	offsets []int64 // offset of each object, index = object number
 	err     error
 }
 
@@ -74,7 +73,7 @@ func num(f float64) string {
 	return s
 }
 
-// Write schreibt die Seiten als ein PDF.
+// Write writes the pages as one PDF.
 func Write(out io.Writer, pages []Page, meta Meta) error {
 	if len(pages) == 0 {
 		return fmt.Errorf("pdf: keine Seiten")
@@ -124,7 +123,7 @@ func Write(out io.Writer, pages []Page, meta Meta) error {
 		s := 72.0 / float64(dpi)
 		pw, ph := float64(iw)*s, float64(ih)*s
 
-		// Seitenmaß und Bildmatrix je nach Drehung.
+		// Page size and image matrix depending on the rotation.
 		var boxW, boxH float64
 		var cm string
 		switch ((p.Rotate % 360) + 360) % 360 {
@@ -161,7 +160,7 @@ func Write(out io.Writer, pages []Page, meta Meta) error {
 					tz = wd.W * s / natural * 100
 				}
 				x := wd.X * s
-				// Grundlinie: Unterkante des Wortkastens plus Unterlänge.
+				// Baseline: bottom edge of the word box plus the descender.
 				y := boxH - (wd.Y+wd.H)*s + 0.2*size
 				fmt.Fprintf(&c, "/F1 %s Tf %s Tz 1 0 0 1 %s %s Tm ", num(size), num(tz), num(x), num(y))
 				c.WriteByte('(')
@@ -216,8 +215,8 @@ func pdfDate(t time.Time) string {
 	return fmt.Sprintf("D:%s%c%02d'%02d'", t.Format("20060102150405"), sign, off/3600, off%3600/60)
 }
 
-// encode wandelt Text nach Windows-1252. Zeichen, die es dort nicht gibt,
-// entfallen.
+// encode converts text to Windows-1252. Characters that do not exist
+// there are dropped.
 func encode(s string) []byte {
 	var out []byte
 	for _, r := range s {
@@ -246,8 +245,8 @@ func literal(s string) string {
 	return "(" + string(escape(encode(s))) + ")"
 }
 
-// Zeichenbreiten von Helvetica für die Zeichen 32 bis 126, in 1/1000 der
-// Schriftgröße (aus den Adobe-Standardmetriken).
+// helvetica holds the Helvetica character widths for the characters 32 to
+// 126, in 1/1000 of the font size (from the Adobe standard metrics).
 var helvetica = [95]uint16{
 	278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
 	556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,

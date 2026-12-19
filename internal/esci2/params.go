@@ -12,21 +12,21 @@ const (
 	Gray  ColorMode = "gray"
 )
 
-// Params beschreibt einen Scanauftrag über den Einzug.
+// Params describes a scan job through the document feeder.
 type Params struct {
 	Duplex      bool
 	Mode        ColorMode
 	DPI         int
 	JPEGQuality int // 1–100
-	// Scanfläche in Millimetern. Kürzere Blätter beendet das Gerät selbst
-	// und meldet die tatsächliche Höhe.
+	// Scan area in millimeters. The device ends shorter sheets by itself
+	// and reports the actual height.
 	WidthMM  float64
 	HeightMM float64
-	Skew     bool // Schräglagenkorrektur, wenn das Gerät sie kann
+	Skew     bool // skew correction, if the device supports it
 }
 
-// Pixels liefert die angeforderte Fläche in Pixeln. Die Breite ist ein
-// Vielfaches von 8, wie es das Gerät verlangt.
+// Pixels returns the requested area in pixels. The width is a multiple
+// of 8, as the device requires.
 func (p Params) Pixels() (w, h int) {
 	w = int(p.WidthMM/25.4*float64(p.DPI)+0.5) &^ 7
 	h = int(p.HeightMM/25.4*float64(p.DPI) + 0.5)
@@ -77,8 +77,8 @@ func (p Params) encode(info Info, caps Caps) []byte {
 	}
 	fmt.Fprintf(&b, "#ACQi%07di%07di%07di%07d", left, 0, w, h)
 
-	// Der DS-410 hat keine eingebaute Farbkorrektur. Ohne diese Tabellen
-	// kommen die Bilder dunkel und farbstichig.
+	// Gamma tables and color matrix. The DS-410 has no built-in color
+	// correction.
 	if p.Mode == Gray {
 		b.WriteString("#GMTMONOh100")
 		b.Write(gammaMonoDS410[:])

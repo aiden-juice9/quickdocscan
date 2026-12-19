@@ -22,7 +22,7 @@ func TestDemoStack(t *testing.T) {
 			}
 		}
 	}
-	// QUICKDOCSCAN_DUMP=<Ordner> legt die Seiten in 300 dpi zum Ansehen ab.
+	// QUICKDOCSCAN_DUMP=<dir> writes the pages at 300 dpi for inspection.
 	if dir := os.Getenv("QUICKDOCSCAN_DUMP"); dir != "" {
 		for i, sh := range DemoStack(300) {
 			os.WriteFile(filepath.Join(dir, fmt.Sprintf("blatt%d-a.jpg", i+1)), sh.Front, 0o644)

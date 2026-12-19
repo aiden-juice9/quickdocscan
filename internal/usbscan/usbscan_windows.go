@@ -1,9 +1,9 @@
 //go:build windows
 
-// Package usbscan spricht mit dem Scanner über den Windows-Kerneltreiber
-// usbscan.sys. Der Treiber gehört zu Windows und stellt das Gerät als
-// Datei \\.\UsbscanN bereit: ReadFile und WriteFile gehen an die
-// Bulk-Endpunkte, ein IOCTL wartet auf den Interrupt-Endpunkt.
+// Package usbscan talks to the scanner through the Windows kernel driver
+// usbscan.sys. The driver is part of Windows and exposes the device as
+// the file \\.\UsbscanN: ReadFile and WriteFile go to the bulk
+// endpoints, an IOCTL waits on the interrupt endpoint.
 package usbscan
 
 import (
@@ -19,7 +19,7 @@ import (
 	"quickdocscan/internal/esci2"
 )
 
-// IOCTL-Nummern aus usbscan.h (FILE_DEVICE_USB_SCAN = 0x8000, Index 0x800).
+// IOCTL codes from usbscan.h (FILE_DEVICE_USB_SCAN = 0x8000, index 0x800).
 const (
 	ioctlWaitOnDeviceEvent    = 0x80002008
 	ioctlGetDeviceDescriptor  = 0x80002018
@@ -30,14 +30,14 @@ type deviceDescriptor struct {
 	VendorID, ProductID, BcdDevice, LanguageID uint16
 }
 
-// ID beschreibt ein gefundenes Gerät.
+// ID describes a device that was found.
 type ID struct {
 	Path      string
 	VendorID  uint16
 	ProductID uint16
 }
 
-// Pipe beschreibt einen USB-Endpunkt des Geräts.
+// Pipe describes a USB endpoint of the device.
 type Pipe struct {
 	Type      string // control, isochronous, bulk-in, bulk-out, interrupt
 	Address   uint8
@@ -48,8 +48,8 @@ type Device struct {
 	ID    ID
 	Pipes []Pipe
 
-	h     windows.Handle // Bulk-Übertragungen
-	hIntr windows.Handle // eigener Zugriff für Tastenereignisse
+	h     windows.Handle // bulk transfers
+	hIntr windows.Handle // separate handle for button events
 
 	closeOnce sync.Once
 }
@@ -67,7 +67,7 @@ func openPath(path string) (windows.Handle, error) {
 		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED, 0)
 }
 
-// List liefert alle Geräte, die usbscan.sys gerade bereitstellt.
+// List returns all devices that usbscan.sys currently exposes.
 func List() []ID {
 	var out []ID
 	for i := 0; i < 32; i++ {
@@ -88,11 +88,11 @@ func List() []ID {
 	return out
 }
 
-// ErrNotFound heißt: Das Gerät ist nicht angeschlossen oder aus.
+// ErrNotFound means the device is not connected or switched off.
 var ErrNotFound = errors.New("usbscan: Scanner nicht gefunden")
 
-// Open öffnet das erste Gerät mit dieser Hersteller- und Produktnummer.
-// productID 0 nimmt jedes Gerät des Herstellers.
+// Open opens the first device with this vendor and product ID.
+// productID 0 matches any device of the vendor.
 func Open(vendorID, productID uint16) (*Device, error) {
 	for _, id := range List() {
 		if id.VendorID != vendorID || (productID != 0 && id.ProductID != productID) {
@@ -104,8 +104,8 @@ func Open(vendorID, productID uint16) (*Device, error) {
 		}
 		d := &Device{ID: id, h: h}
 		d.Pipes = d.readPipes()
-		// Ein zweiter Zugriff nur für Ereignisse, damit ein Abbruch dort
-		// keine laufende Bildübertragung trifft.
+		// A second handle for events only. Cancelling I/O on it does not
+		// affect a running image transfer on h.
 		if hi, err := openPath(id.Path); err == nil {
 			d.hIntr = hi
 		} else {
@@ -117,7 +117,7 @@ func Open(vendorID, productID uint16) (*Device, error) {
 }
 
 func (d *Device) readPipes() []Pipe {
-	// USBSCAN_PIPE_CONFIGURATION: ULONG Anzahl, danach je Endpunkt
+	// USBSCAN_PIPE_CONFIGURATION: ULONG count, then per endpoint
 	// USHORT MaximumPacketSize, UCHAR EndpointAddress, UCHAR Interval,
 	// ULONG PipeType.
 	buf := heap(4 + 8*8)
@@ -152,7 +152,7 @@ func (d *Device) readPipes() []Pipe {
 	return out
 }
 
-// HasInterrupt meldet, ob das Gerät einen Interrupt-Endpunkt hat.
+// HasInterrupt reports whether the device has an interrupt endpoint.
 func (d *Device) HasInterrupt() bool {
 	for _, p := range d.Pipes {
 		if p.Type == "interrupt" {
@@ -162,10 +162,10 @@ func (d *Device) HasInterrupt() bool {
 	return false
 }
 
-// overlapped führt eine asynchrone Operation mit Frist aus. Der Kernel
-// behält Zeiger auf ov und den Puffer, bis die Operation endet. ov geht
-// an einen Funktionswert und liegt deshalb auf dem Heap (siehe
-// `go build -gcflags=-m`), der Stack darf wachsen.
+// overlapped runs an asynchronous operation with a timeout. The kernel
+// keeps pointers to ov and to the buffer until the operation ends. ov is
+// heap-allocated (it is passed to a function value, see
+// `go build -gcflags=-m`) and does not move when the stack grows.
 func overlapped(h windows.Handle, timeout time.Duration, start func(ov *windows.Overlapped) error) (uint32, error) {
 	ev, err := windows.CreateEvent(nil, 1, 0, nil)
 	if err != nil {
@@ -192,10 +192,10 @@ func overlapped(h windows.Handle, timeout time.Duration, start func(ov *windows.
 		if r == uint32(windows.WAIT_TIMEOUT) {
 			windows.CancelIoEx(h, ov)
 			var n uint32
-			// Warten, bis der Kernel den Abbruch bestätigt und ov freigibt.
+			// Waits until the kernel confirms the cancellation and releases ov.
 			gerr := windows.GetOverlappedResult(h, ov, &n, true)
 			if gerr == nil && n > 0 {
-				// Die Daten kamen genau im Moment des Abbruchs noch an.
+				// The data arrived at the moment of the cancellation.
 				return n, nil
 			}
 			return 0, esci2.ErrTimeout
@@ -208,13 +208,13 @@ func overlapped(h windows.Handle, timeout time.Duration, start func(ov *windows.
 	return n, nil
 }
 
-// heap liefert einen Puffer, der sicher auf dem Heap liegt. Ein Puffer auf
-// dem Stack könnte umziehen, während der Kernel noch hineinschreibt.
+// heap returns a buffer that is allocated on the heap. A buffer on the
+// stack can move while the kernel still writes into it.
 //
 //go:noinline
 func heap(n int) []byte { return make([]byte, n) }
 
-// ioctl erwartet einen Puffer von heap().
+// ioctl expects a buffer from heap().
 func ioctl(h windows.Handle, code uint32, out []byte, timeout time.Duration) (uint32, error) {
 	return overlapped(h, timeout, func(ov *windows.Overlapped) error {
 		var n uint32
@@ -239,8 +239,8 @@ func (d *Device) Write(p []byte) error {
 }
 
 func (d *Device) Read(p []byte, timeout time.Duration) (int, error) {
-	// Kleine Puffer können beim Aufrufer auf dem Stack liegen. Große
-	// (Bilddaten) liegen immer auf dem Heap und werden direkt gefüllt.
+	// Buffers up to 4096 bytes may live on the caller's stack and get a
+	// heap copy. Larger ones (image data) are on the heap, filled directly.
 	buf := p
 	if len(p) <= 4096 {
 		buf = heap(len(p))

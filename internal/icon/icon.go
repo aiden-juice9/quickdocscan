@@ -1,7 +1,7 @@
-// Package icon hält das Programmsymbol für Fenster und Infobereich.
+// Package icon holds the program icon for window and notification area.
 //
-// app.ico entsteht mit `go run ./tools/mkicon internal/icon/app.ico`.
-// Dieselbe Datei steckt als Ressource in der Programmdatei (build.sh).
+// app.ico is generated with `go run ./tools/mkicon internal/icon/app.ico`.
+// The same file is linked into the executable as a resource (build.sh).
 package icon
 
 import (
@@ -12,8 +12,8 @@ import (
 //go:embed app.ico
 var ICO []byte
 
-// Entry liefert die Bilddaten des Eintrags, der size am nächsten kommt
-// und möglichst nicht kleiner ist.
+// Entry returns the image data of the entry closest to size, preferring
+// one that is not smaller.
 func Entry(size int) []byte {
 	if len(ICO) < 6 {
 		return nil

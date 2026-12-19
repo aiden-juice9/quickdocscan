@@ -1,10 +1,10 @@
-// Package ocr erkennt Text auf gescannten Seiten.
+// Package ocr recognizes text on scanned pages.
 package ocr
 
 import "quickdocscan/internal/pdf"
 
-// Engine erkennt den Text einer Seite. Die Wortkoordinaten gelten für
-// das um rotate Grad im Uhrzeigersinn gedrehte Bild.
+// Engine recognizes the text of one page. The word coordinates refer to
+// the image rotated clockwise by rotate degrees.
 type Engine interface {
 	Recognize(path string, rotate int) ([]pdf.Word, error)
 	Close()

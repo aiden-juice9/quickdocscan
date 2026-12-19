@@ -1,8 +1,8 @@
-# Texterkennung mit der in Windows eingebauten OCR (Windows.Media.Ocr).
-# Der Dienst startet dieses Skript einmal und schickt je Seite eine Zeile
-# JSON auf die Standardeingabe: {"id":1,"path":"C:\\...\\p.jpg","rotate":180}
-# Antwort je Zeile: {"id":1,"words":[["Text",x,y,w,h],...],"angle":0.3}
-# oder {"id":1,"error":"..."}.
+# Text recognition with the OCR built into Windows (Windows.Media.Ocr).
+# The service starts this script once and writes one line of JSON per page
+# to standard input: {"id":1,"path":"C:\\...\\p.jpg","rotate":180}
+# Reply per line: {"id":1,"words":[["Text",x,y,w,h],...],"angle":0.3}
+# or {"id":1,"error":"..."}.
 param([string]$Language = 'de-DE')
 
 $ErrorActionPreference = 'Stop'

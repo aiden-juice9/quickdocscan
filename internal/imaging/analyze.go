@@ -1,5 +1,5 @@
-// Package imaging erzeugt Vorschaubilder und misst, wie viel Tinte auf
-// einer Seite ist.
+// Package imaging creates preview images and measures how much ink is on
+// a page.
 package imaging
 
 import (
@@ -10,14 +10,14 @@ import (
 	"image/jpeg"
 )
 
-// Result ist das Ergebnis für eine Seite.
+// Result is the result for one page.
 type Result struct {
-	Thumb []byte // JPEG, bereits gedreht
-	// Ink ist der Anteil dunkler Fläche in Prozent, ohne die Ränder.
+	Thumb []byte // JPEG, already rotated
+	// Ink is the share of dark area in percent, excluding the margins.
 	Ink float64
 }
 
-// small ist die verkleinerte Seite: Helligkeit je Bildpunkt und Farbe.
+// small is the downscaled page: brightness and color per pixel.
 type small struct {
 	w, h int
 	y    []uint8
@@ -34,7 +34,7 @@ func shrink(img image.Image, maxW int) small {
 	s.y = make([]uint8, s.w*s.h)
 	s.rgb = make([]color.RGBA, s.w*s.h)
 
-	// Jeder zweite Bildpunkt eines Blocks reicht für den Mittelwert.
+	// From a block size of 4 on, the mean uses every second pixel.
 	step := 1
 	if f >= 4 {
 		step = 2
@@ -87,9 +87,9 @@ func shrink(img image.Image, maxW int) small {
 	return s
 }
 
-// ink misst den Anteil der Bildpunkte, die deutlich dunkler als das
-// Papier sind. Die Ränder zählen nicht mit: Dort liegen Lochungen und
-// Schatten der Blattkante.
+// ink measures the share of pixels that are clearly darker than the
+// paper. The margins are excluded; they contain punch holes and shadows
+// of the sheet edge.
 func (s small) ink() float64 {
 	x0, x1 := s.w*8/100, s.w-s.w*8/100
 	y0, y1 := s.h*5/100, s.h-s.h*5/100
@@ -104,7 +104,7 @@ func (s small) ink() float64 {
 			total++
 		}
 	}
-	// Papierhelligkeit: der Wert, den 90 % der Fläche unterschreiten.
+	// Paper brightness: the 90th percentile of the histogram.
 	paper, seen := 255, 0
 	for v := 0; v < 256; v++ {
 		seen += hist[v]
@@ -147,8 +147,8 @@ func (s small) image(rotate int) image.Image {
 	return out
 }
 
-// Analyze liest eine gescannte Seite, erzeugt die Vorschau (höchstens
-// maxW Bildpunkte breit vor dem Drehen) und misst die Tinte.
+// Analyze decodes a scanned page, creates the preview (at most maxW
+// pixels wide before rotation) and measures the ink.
 func Analyze(page []byte, rotate, maxW int) (Result, error) {
 	img, err := jpeg.Decode(bytes.NewReader(page))
 	if err != nil {

@@ -63,7 +63,7 @@ func TestInfoAndCaps(t *testing.T) {
 
 func TestScanDuplexStack(t *testing.T) {
 	d := sim.New()
-	d.ChunkSize = 700 // erzwingt mehrere Blöcke je Seite
+	d.ChunkSize = 700 // forces several blocks per page
 	d.Blank = testJPEG(t, 64, 96, 250)
 	fronts := [][]byte{testJPEG(t, 64, 96, 10), testJPEG(t, 64, 96, 60), testJPEG(t, 64, 96, 120)}
 	back := testJPEG(t, 64, 96, 200)
@@ -93,7 +93,7 @@ func TestScanDuplexStack(t *testing.T) {
 	if err := s.Unlock(); err != nil {
 		t.Fatal(err)
 	}
-	// Zweiter Stapel direkt danach, ohne Neustart.
+	// Second stack right after the first, without a restart.
 	d.Load(sim.Sheet{Front: fronts[0]})
 	if err := s.Lock(); err != nil {
 		t.Fatal(err)
@@ -104,8 +104,8 @@ func TestScanDuplexStack(t *testing.T) {
 	}
 }
 
-// Die Rückseite ist kleiner und deshalb vor der Vorderseite fertig
-// übertragen. Geliefert wird trotzdem erst die Vorderseite.
+// TestBackFinishesBeforeFront checks that the front side is delivered
+// first when the smaller back side completes its transfer earlier.
 func TestBackFinishesBeforeFront(t *testing.T) {
 	d := sim.New()
 	big := testJPEG(t, 400, 600, 90)
@@ -197,7 +197,7 @@ func TestParameterBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(d.LastParams)
-	// A4 bei 300 dpi: 2480 x 3508 Pixel, mittig in 8,5 Zoll (2550 Pixel).
+	// A4 at 300 dpi: 2480 x 3508 pixels, centered in 8.5 inches (2550 pixels).
 	for _, want := range []string{
 		"#ADFDPLXSKEW", "#COLC024", "#FMTJPG #JPGd090", "#GMMUG18",
 		"#RSMd300#RSSd300", "#BSZi1048576",
@@ -233,9 +233,9 @@ func TestFixJPEGHeight(t *testing.T) {
 	}
 }
 
-// Nach dem letzten Blatt meldet der DS-410 eine Weile „beschäftigt“,
-// auch auf FIN. Die Sitzung muss trotzdem sauber enden und der nächste
-// Scan muss sofort gehen.
+// TestBusyAfterScan checks that a session ends without error and the next
+// scan runs right away while the device answers nrdBUSY after the last
+// sheet. The DS-410 answers FIN that way too.
 func TestBusyAfterScan(t *testing.T) {
 	dev := sim.New()
 	dev.BusyAfterScan = 700 * time.Millisecond
@@ -264,16 +264,16 @@ func TestBusyAfterScan(t *testing.T) {
 	}
 }
 
-// Eine Sitzung, die nicht beendet wurde: Das Gerät steckt noch im
-// ESC/I-2-Modus und hat schon ein halbes FS X geschluckt. Ein neuer
-// Scanner muss sich davon erholen.
+// TestLockRecoversStaleSession checks that a new Scanner can lock a
+// device that is still in ESC/I-2 mode from a session that was never
+// ended and has already received stray FS X bytes.
 func TestLockRecoversStaleSession(t *testing.T) {
 	dev := sim.New()
 	old := esci2.New(dev)
 	if err := old.Lock(); err != nil {
 		t.Fatal(err)
 	}
-	// Die alte Sitzung bleibt offen, dazu liegen verirrte Bytes an.
+	// The old session stays open and stray bytes are pending.
 	dev.Write([]byte{0x1C, 'X'})
 	dev.Write([]byte{0x1C, 'X'})
 

@@ -22,9 +22,9 @@ import (
 //go:embed winocr.ps1
 var script []byte
 
-// winOCR nutzt die in Windows eingebaute Texterkennung über einen
-// PowerShell-Hilfsprozess. Der Prozess startet beim ersten Auftrag und
-// endet, wenn zwei Minuten lang nichts zu tun war.
+// winOCR uses the text recognition built into Windows through a
+// PowerShell helper process. The process starts with the first request
+// and exits after two minutes without work.
 type winOCR struct {
 	scriptPath string
 	language   string
@@ -39,7 +39,7 @@ type winOCR struct {
 
 const idleTimeout = 2 * time.Minute
 
-// New legt das Hilfsskript in dir ab und liefert die Texterkennung.
+// New writes the helper script to dir and returns the OCR engine.
 func New(dir, language string) (Engine, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err

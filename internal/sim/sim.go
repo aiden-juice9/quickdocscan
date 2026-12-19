@@ -1,6 +1,6 @@
-// Package sim ist ein nachgebauter DS-410 für Tests und für die
-// Oberfläche ohne angeschlossenes Gerät. Er spricht dasselbe Protokoll
-// wie das echte Gerät, soweit es der Treiber benutzt.
+// Package sim simulates a DS-410 for tests and for running the user
+// interface without a connected device. It speaks the same protocol as
+// the real device, as far as the driver uses it.
 package sim
 
 import (
@@ -14,26 +14,26 @@ import (
 	"quickdocscan/internal/esci2"
 )
 
-// Sheet ist ein Blatt im Einzug. Back darf leer sein, dann liefert der
-// Simulator eine weiße Rückseite.
+// Sheet is one sheet in the feeder. Back may be empty; the simulator
+// then delivers Device.Blank as the back side.
 type Sheet struct {
 	Front, Back []byte // JPEG
 }
 
-// Tastenpakete, wie sie der echte DS-410 schickt (gemessen am 19.12.2026).
+// Button packets as sent by the real DS-410.
 var (
-	StartPacket = []byte{0x01, 0x01, 0, 0, 0, 0, 0, 0} // grüne Taste
-	StopPacket  = []byte{0x02, 0x00, 0, 0, 0, 0, 0, 0} // rote Taste
+	StartPacket = []byte{0x01, 0x01, 0, 0, 0, 0, 0, 0} // green button
+	StopPacket  = []byte{0x02, 0x00, 0, 0, 0, 0, 0, 0} // red button
 )
 
 type Device struct {
 	mu   sync.Mutex
 	cond *sync.Cond
 
-	transfers [][]byte    // Antworten, je Eintrag eine USB-Übertragung
-	intr      chan []byte // Tastenereignisse
+	transfers [][]byte    // replies, one USB transfer per entry
+	intr      chan []byte // button events
 
-	pendingCmd string // Befehl, dessen Parameterblock noch kommt
+	pendingCmd string // command whose parameter block is still to come
 	locked     bool
 	scanning   bool
 	duplex     bool
@@ -41,27 +41,27 @@ type Device struct {
 	closed     bool
 
 	feeder []Sheet
-	chunks []chunk // noch nicht abgeholte Bildblöcke des laufenden Blatts
+	chunks []chunk // image blocks of the current sheet not yet fetched
 
-	// SheetDelay ist die Zeit, die ein Blatt für den Einzug braucht.
+	// SheetDelay is the time one sheet takes to feed.
 	SheetDelay time.Duration
 	ChunkSize  int
-	Blank      []byte // Rückseite für Blätter ohne Back
+	Blank      []byte // back side for sheets without Back
 
-	// LastParams ist der zuletzt empfangene Parameterblock.
+	// LastParams is the most recently received parameter block.
 	LastParams []byte
 
-	// BusyAfterScan: So lange meldet das Gerät nach dem letzten Blatt
-	// „beschäftigt“ und führt keinen Befehl aus, auch FIN nicht. Der
-	// echte DS-410 tut das, während er das Blatt auswirft.
+	// BusyAfterScan is how long the device answers nrdBUSY after the
+	// last sheet and runs no command, not even FIN. The real DS-410 does
+	// so while it ejects the sheet.
 	BusyAfterScan time.Duration
 	busyUntil     time.Time
 
-	stray []byte // Bytes im ESC/I-2-Modus, die noch keinen Befehlskopf ergeben
+	stray []byte // bytes in ESC/I-2 mode that do not yet form a command header
 }
 
-// skipPayload markiert einen Parameterblock, den das Gerät verwirft, weil
-// es den Befehl dazu abgelehnt hat.
+// skipPayload marks a parameter block that the device discards after it
+// has rejected the command it belongs to.
 const skipPayload = "\x00skip"
 
 type chunk struct {
@@ -80,21 +80,21 @@ func New() *Device {
 	return d
 }
 
-// Load legt Blätter in den Einzug.
+// Load puts sheets into the feeder.
 func (d *Device) Load(sheets ...Sheet) {
 	d.mu.Lock()
 	d.feeder = append(d.feeder, sheets...)
 	d.mu.Unlock()
 }
 
-// Loaded liefert die Zahl der Blätter im Einzug.
+// Loaded returns the number of sheets in the feeder.
 func (d *Device) Loaded() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return len(d.feeder)
 }
 
-// Press drückt eine Taste am Gerät: "start" oder "stop".
+// Press presses a button on the device: "start" or "stop".
 func (d *Device) Press(button string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -167,14 +167,14 @@ func (d *Device) Write(p []byte) error {
 				d.push([]byte{0x15})
 			}
 		}
-		// Auf alles andere antwortet das Gerät außerhalb des
-		// ESC/I-2-Modus nicht.
+		// Outside ESC/I-2 mode the device does not answer anything
+		// else.
 		return nil
 	}
-	// Im ESC/I-2-Modus liest das Gerät stur Köpfe von 12 Byte. Was kein
-	// Befehl ist, sammelt es, bis 12 Byte beisammen sind, und antwortet
-	// dann mit UNKN. So verhält sich der echte DS-410, wenn mitten in
-	// einer Sitzung noch einmal FS X kommt.
+	// In ESC/I-2 mode the device reads headers of 12 bytes. It collects
+	// whatever is not a command until 12 bytes are complete and then
+	// answers UNKN. The real DS-410 behaves this way when FS X arrives
+	// in the middle of a session.
 	if len(d.stray) > 0 || len(p) != 12 || p[4] != 'x' {
 		d.stray = append(d.stray, p...)
 		for len(d.stray) >= 12 {
@@ -266,8 +266,8 @@ func size(jpeg []byte) (w, h int) {
 	return w, h
 }
 
-// feed zieht das nächste Blatt ein und legt seine Bildblöcke bereit.
-// Vorder- und Rückseite kommen abwechselnd, wie beim echten Gerät.
+// feed pulls in the next sheet and queues its image blocks. Front and
+// back side alternate, as on the real device.
 func (d *Device) feed() {
 	sh := d.feeder[0]
 	d.feeder = d.feeder[1:]
@@ -307,7 +307,7 @@ func (d *Device) feed() {
 			}
 			d.chunks = append(d.chunks, c)
 			if end == len(img) {
-				// Das Seitenende kommt als eigene Antwort ohne Bilddaten.
+				// The end of a page is a separate reply without image data.
 				side := hdr[:8]
 				d.chunks = append(d.chunks, chunk{header: side + fmt.Sprintf("#peni%07di%07d", w, h)})
 			}
@@ -365,7 +365,7 @@ func (d *Device) Read(p []byte, timeout time.Duration) (int, error) {
 		if !time.Now().Before(deadline) {
 			return 0, esci2.ErrTimeout
 		}
-		// sync.Cond kennt keine Frist, deshalb weckt ein Timer die Schleife.
+		// sync.Cond has no timeout. A timer wakes the loop every 20 ms.
 		t := time.AfterFunc(20*time.Millisecond, d.cond.Broadcast)
 		d.cond.Wait()
 		t.Stop()
