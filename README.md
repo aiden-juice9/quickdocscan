@@ -1,7 +1,18 @@
+<p align="center">
+  <img src="docs/banner.jpg" alt="Quick Document Scan: press the button, get the PDF" width="100%">
+</p>
+
 # Quick Document Scan
 
-A small, fast scan service for the **Epson DS-410** sheet-fed scanner on Windows.
-Press the green button on the scanner and a searchable PDF lands in your scan folder.
+[![Licence: GPL-2.0](https://img.shields.io/badge/licence-GPL--2.0-2459E6)](LICENSE)
+![Platform: Windows 10 and 11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-2459E6)
+![Written in Go](https://img.shields.io/badge/written%20in-Go-2459E6)
+[![A Juice 9 project](https://img.shields.io/badge/a%20project%20by-Juice%209-FF2E88)](https://juice9.org)
+
+Free, open source **scanner software for Windows**, built for the **Epson DS-410** sheet-fed document scanner.
+Press the green button on the scanner and a **searchable PDF** lands in your scan folder a few seconds later.
+
+It is a small alternative to Epson Scan 2, Epson ScanSmart and Document Capture Pro for one job: scan to PDF with OCR, right now, without starting anything first.
 
 ![The window with two saved documents](docs/screenshot-documents.png)
 
@@ -35,7 +46,7 @@ Measured on the real device (one double-sided A4 sheet, 300 dpi, colour): both p
 - **Pages the right way up.** A page that went in upside down or sideways is turned so that its text reads upright.
 - **Live preview.** Pages appear while the stack is still running. Rotate, remove, split and rename before or after saving.
 - **Its own window.** A frameless WebView2 window, plus an icon in the notification area. No browser tab.
-- **A real folder picker** for the target folder, which can be a synced cloud folder.
+- **A real folder picker** for the target folder. Any folder works, for example a synced cloud folder or the consume folder of paperless-ngx.
 
 ![A scan in progress](docs/screenshot-scanning.png)
 
@@ -45,7 +56,7 @@ Measured on the real device (one double-sided A4 sheet, 300 dpi, colour): both p
 - **Buttons** arrive as 8-byte packets on the interrupt endpoint. The service listens for them all the time.
 - **PDFs** are written by a small built-in writer. The JPEG data from the scanner goes into the file unchanged, with an invisible text layer on top.
 - **The interface** is a local web page served on `127.0.0.1` only. Access needs a random token that only your user account can read.
-- **Written in Go**, without cgo. One executable, no installer.
+- **Written in Go**, without cgo. One executable, which is also its own installer.
 
 A simulated scanner is built in, so you can try everything without the hardware (the screenshots above were made with it).
 
@@ -57,7 +68,9 @@ A simulated scanner is built in, so you can try everything without the hardware 
 
 ## Install
 
-Download `QuickDocumentScan-Setup.exe` from the [releases](../../releases) and run it. It asks once and then:
+The first release is on its way. Until it is on the [releases](../../releases) page, build the installer yourself with `bash build.sh release`.
+
+Run `QuickDocumentScan-Setup.exe`. It asks once and then:
 
 - copies the program to `%LOCALAPPDATA%\Programs\Quick Document Scan`
 - adds a Start menu entry, so Windows Search finds it
@@ -88,8 +101,6 @@ quickdocscanc probe       query the device and show button packets
 quickdocscan install      install for the current user
 quickdocscan uninstall    remove it again
 ```
-
-A release is built by GitHub Actions when a tag like `v1.0.0` is pushed.
 
 ### Freeing the scanner button
 
@@ -140,12 +151,32 @@ Early, and in daily use by exactly one person.
 - The interface is in English and German. More languages are welcome, see [Languages](#languages).
 - A Linux version is planned. The protocol code already builds there, the USB transport is missing.
 
+## Made by
+
+<a href="https://github.com/aiden-juice9"><img src="docs/author.jpg" alt="Profile picture of Aiden" width="96" align="left"></a>
+
+**Aiden** wrote this because waiting for a scanner is a terrible hobby.
+Found a bug, or own a scanner it should support? Open an issue.
+
+<br clear="left">
+
+<a href="https://juice9.org">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/juice9-logo-dark.svg">
+    <img src="docs/juice9-logo.svg" alt="Juice 9 Media House" width="220">
+  </picture>
+</a>
+
+Quick Document Scan is a [Juice 9](https://juice9.org) project.
+
 ## Licence
 
-Not chosen yet. The gamma tables and the colour matrix in `internal/esci2/tables_ds410.go` are derived from the `epsonds` backend of the SANE project, which is published under the GPL. The licence of this project will have to be compatible with that.
+Quick Document Scan is free software under the [GNU General Public License, version 2](LICENSE).
 
-The Poppins typeface in `web/` is under the SIL Open Font License, see `web/OFL-poppins.txt`.
+- The gamma tables and the colour matrix in `internal/esci2/tables_ds410.go` are derived from the `epsonds` backend of the SANE project, which is published under the same licence.
+- The Poppins typeface in `web/` is under the SIL Open Font License, see `web/OFL-poppins.txt`.
+- The header artwork, the profile picture and the Juice 9 logo in `docs/` are not covered by the GPL. All rights to them are reserved.
 
 ## Disclaimer
 
-This is an independent project. It is not affiliated with, endorsed by or supported by Seiko Epson Corporation. Epson and Document Capture Pro are trademarks of their owner.
+This is an independent project. It is not affiliated with, endorsed by or supported by Seiko Epson Corporation. Epson, Epson Scan, ScanSmart and Document Capture Pro are trademarks of their owner. paperless-ngx is a separate open source project.
