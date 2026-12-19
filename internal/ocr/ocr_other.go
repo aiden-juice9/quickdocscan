@@ -6,5 +6,5 @@ import "errors"
 
 // New returns an error on platforms without text recognition.
 func New(dir, language string) (Engine, error) {
-	return nil, errors.New("ocr: auf diesem System noch nicht eingebaut")
+	return nil, errors.New("ocr: not implemented on this platform")
 }

@@ -21,8 +21,8 @@ type Transport interface {
 }
 
 var (
-	ErrTimeout = errors.New("esci2: Zeitüberschreitung")
-	ErrBusy    = errors.New("esci2: Gerät beschäftigt")
+	ErrTimeout = errors.New("esci2: timeout")
+	ErrBusy    = errors.New("esci2: device busy")
 )
 
 // DeviceError is an error reported by the device, such as a paper jam.
@@ -103,7 +103,7 @@ func (s *Scanner) readFull(n int, timeout time.Duration) ([]byte, error) {
 			return buf[:got], err
 		}
 		if k == 0 {
-			return buf[:got], fmt.Errorf("esci2: Gerät lieferte %d statt %d Byte", got, n)
+			return buf[:got], fmt.Errorf("esci2: device sent %d instead of %d bytes", got, n)
 		}
 		got += k
 	}
@@ -122,7 +122,7 @@ func (s *Scanner) Lock() error {
 	if err == nil || errors.Is(err, ErrBusy) {
 		return err
 	}
-	s.trace("!", []byte("neu aufsetzen: "+err.Error()))
+	s.trace("!", []byte("resync: "+err.Error()))
 	s.resync()
 	return s.enter(5 * time.Second)
 }
@@ -134,7 +134,7 @@ func (s *Scanner) enter(timeout time.Duration) error {
 	}
 	b, err := s.readFull(1, timeout)
 	if err != nil {
-		return fmt.Errorf("esci2: keine Antwort auf FS X: %w", err)
+		return fmt.Errorf("esci2: no reply to FS X: %w", err)
 	}
 	s.trace("<", b)
 	switch b[0] {
@@ -144,7 +144,7 @@ func (s *Scanner) enter(timeout time.Duration) error {
 	case 0x15:
 		return ErrBusy
 	}
-	return fmt.Errorf("esci2: unerwartete Antwort 0x%02x auf FS X", b[0])
+	return fmt.Errorf("esci2: unexpected reply 0x%02x to FS X", b[0])
 }
 
 // drain reads and discards what the device still has to send.
@@ -267,7 +267,7 @@ func (s *Scanner) once(cmd string, payload []byte, timeout time.Duration) (*Repl
 	if more > 0 {
 		rep.Data, err = s.readFull(more, timeout)
 		if err != nil {
-			return nil, fmt.Errorf("esci2: %s Datenblock: %w", strings.TrimSpace(cmd), err)
+			return nil, fmt.Errorf("esci2: %s data block: %w", strings.TrimSpace(cmd), err)
 		}
 		if cmd != "IMG " {
 			s.trace("<", rep.Data)
@@ -276,11 +276,11 @@ func (s *Scanner) once(cmd string, payload []byte, timeout time.Duration) (*Repl
 	if name != cmd {
 		switch name {
 		case "UNKN":
-			return rep, fmt.Errorf("esci2: Gerät kennt den Befehl %q nicht", cmd)
+			return rep, fmt.Errorf("esci2: device does not know command %q", cmd)
 		case "INVD":
-			return rep, fmt.Errorf("esci2: Befehl %q ist in diesem Zustand ungültig", cmd)
+			return rep, fmt.Errorf("esci2: command %q is invalid in this state", cmd)
 		}
-		return rep, fmt.Errorf("esci2: Antwort %q auf Befehl %q", name, cmd)
+		return rep, fmt.Errorf("esci2: reply %q to command %q", name, cmd)
 	}
 	if t, ok := rep.find(rep.Header, "nrd"); ok && t.Is("BUSY") {
 		return rep, ErrBusy
@@ -423,7 +423,7 @@ func (s *Scanner) SetParams(p Params, info Info, caps Caps) error {
 		return err
 	}
 	if t, ok := rep.find(rep.Header, "par"); ok && !t.Is("OK") {
-		return fmt.Errorf("esci2: Gerät lehnt die Scanparameter ab (%s)", t)
+		return fmt.Errorf("esci2: device rejects the scan parameters (%s)", t)
 	}
 	return nil
 }

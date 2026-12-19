@@ -64,7 +64,7 @@ func (w *winOCR) start() error {
 		return err
 	}
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("ocr: PowerShell startet nicht: %w", err)
+		return fmt.Errorf("ocr: cannot start PowerShell: %w", err)
 	}
 	r := bufio.NewReaderSize(out, 1<<20)
 	line, err := r.ReadBytes('\n')
@@ -81,7 +81,7 @@ func (w *winOCR) start() error {
 		if hello.Error != "" {
 			return errors.New("ocr: " + hello.Error)
 		}
-		return fmt.Errorf("ocr: Hilfsprozess meldet sich nicht: %v", err)
+		return fmt.Errorf("ocr: helper process did not report ready: %v", err)
 	}
 	w.cmd, w.in, w.out = cmd, in, r
 	return nil
@@ -127,12 +127,12 @@ func (w *winOCR) Recognize(path string, rotate int) ([]pdf.Word, error) {
 	req, _ := json.Marshal(map[string]any{"id": w.next, "path": path, "rotate": ((rotate % 360) + 360) % 360})
 	if _, err := w.in.Write(append(req, '\n')); err != nil {
 		w.stop()
-		return nil, fmt.Errorf("ocr: Hilfsprozess nimmt nichts an: %w", err)
+		return nil, fmt.Errorf("ocr: cannot write to helper process: %w", err)
 	}
 	line, err := w.out.ReadBytes('\n')
 	if err != nil {
 		w.stop()
-		return nil, fmt.Errorf("ocr: Hilfsprozess antwortet nicht: %w", err)
+		return nil, fmt.Errorf("ocr: no reply from helper process: %w", err)
 	}
 	var resp struct {
 		ID    int                 `json:"id"`
@@ -140,7 +140,7 @@ func (w *winOCR) Recognize(path string, rotate int) ([]pdf.Word, error) {
 		Words [][]json.RawMessage `json:"words"`
 	}
 	if err := json.Unmarshal(line, &resp); err != nil {
-		return nil, fmt.Errorf("ocr: Antwort nicht lesbar: %w", err)
+		return nil, fmt.Errorf("ocr: cannot parse reply: %w", err)
 	}
 	if resp.Error != "" {
 		return nil, errors.New("ocr: " + resp.Error)

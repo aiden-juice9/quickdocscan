@@ -36,7 +36,7 @@ if ($null -eq $engine) {
     $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
 }
 if ($null -eq $engine) {
-    [Console]::Out.WriteLine('{"ready":false,"error":"keine OCR-Sprache installiert"}')
+    [Console]::Out.WriteLine('{"ready":false,"error":"no OCR language installed"}')
     exit 1
 }
 [Console]::Out.WriteLine((@{ ready = $true; language = $engine.RecognizerLanguage.LanguageTag; maxDimension = [Windows.Media.Ocr.OcrEngine]::MaxImageDimension } | ConvertTo-Json -Compress))

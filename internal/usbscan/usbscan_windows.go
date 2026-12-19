@@ -89,7 +89,7 @@ func List() []ID {
 }
 
 // ErrNotFound means the device is not connected or switched off.
-var ErrNotFound = errors.New("usbscan: Scanner nicht gefunden")
+var ErrNotFound = errors.New("usbscan: scanner not found")
 
 // Open opens the first device with this vendor and product ID.
 // productID 0 matches any device of the vendor.
@@ -100,7 +100,7 @@ func Open(vendorID, productID uint16) (*Device, error) {
 		}
 		h, err := openPath(id.Path)
 		if err != nil {
-			return nil, fmt.Errorf("usbscan: %s lässt sich nicht öffnen: %w", id.Path, err)
+			return nil, fmt.Errorf("usbscan: cannot open %s: %w", id.Path, err)
 		}
 		d := &Device{ID: id, h: h}
 		d.Pipes = d.readPipes()
@@ -230,10 +230,10 @@ func (d *Device) Write(p []byte) error {
 		return windows.WriteFile(d.h, buf, &done, ov)
 	})
 	if err != nil {
-		return fmt.Errorf("usbscan: Schreiben: %w", err)
+		return fmt.Errorf("usbscan: write: %w", err)
 	}
 	if int(n) != len(p) {
-		return fmt.Errorf("usbscan: nur %d von %d Byte geschrieben", n, len(p))
+		return fmt.Errorf("usbscan: wrote only %d of %d bytes", n, len(p))
 	}
 	return nil
 }
@@ -256,7 +256,7 @@ func (d *Device) Read(p []byte, timeout time.Duration) (int, error) {
 		copy(p, buf[:n])
 	}
 	if err != nil {
-		return int(n), fmt.Errorf("usbscan: Lesen: %w", err)
+		return int(n), fmt.Errorf("usbscan: read: %w", err)
 	}
 	return int(n), nil
 }
@@ -271,7 +271,7 @@ func (d *Device) ReadInterrupt(p []byte, timeout time.Duration) (int, error) {
 		return 0, err
 	}
 	if err != nil {
-		return 0, fmt.Errorf("usbscan: Warten auf Tastenereignis: %w", err)
+		return 0, fmt.Errorf("usbscan: wait for button event: %w", err)
 	}
 	return copy(p, buf[:n]), nil
 }

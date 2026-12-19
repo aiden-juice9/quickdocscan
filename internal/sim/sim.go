@@ -132,7 +132,7 @@ func reply(cmd, tokens string, dataLen int) []byte {
 		b = append(b, 0)
 	}
 	if len(b) > 64 {
-		panic("sim: Antwortkopf länger als 64 Byte: " + string(b))
+		panic("sim: reply header longer than 64 bytes: " + string(b))
 	}
 	return b
 }
@@ -148,7 +148,7 @@ func (d *Device) Write(p []byte) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
-		return fmt.Errorf("sim: Gerät geschlossen")
+		return fmt.Errorf("sim: device closed")
 	}
 	if d.pendingCmd != "" {
 		cmd := d.pendingCmd
@@ -360,7 +360,7 @@ func (d *Device) Read(p []byte, timeout time.Duration) (int, error) {
 	defer d.mu.Unlock()
 	for len(d.transfers) == 0 {
 		if d.closed {
-			return 0, fmt.Errorf("sim: Gerät geschlossen")
+			return 0, fmt.Errorf("sim: device closed")
 		}
 		if !time.Now().Before(deadline) {
 			return 0, esci2.ErrTimeout

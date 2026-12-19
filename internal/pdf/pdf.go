@@ -76,7 +76,7 @@ func num(f float64) string {
 // Write writes the pages as one PDF.
 func Write(out io.Writer, pages []Page, meta Meta) error {
 	if len(pages) == 0 {
-		return fmt.Errorf("pdf: keine Seiten")
+		return fmt.Errorf("pdf: no pages")
 	}
 	w := &writer{w: bufio.NewWriterSize(out, 1<<20)}
 	w.write([]byte("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"))
@@ -114,7 +114,7 @@ func Write(out io.Writer, pages []Page, meta Meta) error {
 	for i, p := range pages {
 		iw, ih, ch := esci2.JPEGSize(p.JPEG)
 		if iw == 0 || ih == 0 {
-			return fmt.Errorf("pdf: Seite %d ist kein lesbares JPEG", i+1)
+			return fmt.Errorf("pdf: page %d is not a readable JPEG", i+1)
 		}
 		dpi := p.DPI
 		if dpi <= 0 {

@@ -152,11 +152,11 @@ func (s small) image(rotate int) image.Image {
 func Analyze(page []byte, rotate, maxW int) (Result, error) {
 	img, err := jpeg.Decode(bytes.NewReader(page))
 	if err != nil {
-		return Result{}, fmt.Errorf("imaging: Seite nicht lesbar: %w", err)
+		return Result{}, fmt.Errorf("imaging: cannot decode page: %w", err)
 	}
 	s := shrink(img, maxW)
 	if s.w == 0 || s.h == 0 {
-		return Result{}, fmt.Errorf("imaging: Seite zu klein")
+		return Result{}, fmt.Errorf("imaging: page too small")
 	}
 	var b bytes.Buffer
 	if err := jpeg.Encode(&b, s.image(rotate), &jpeg.Options{Quality: 82}); err != nil {

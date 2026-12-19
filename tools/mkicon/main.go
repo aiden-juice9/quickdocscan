@@ -140,7 +140,7 @@ func dib(img *image.NRGBA) []byte {
 
 func main() {
 	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "Aufruf: mkicon <Datei.ico>")
+		fmt.Fprintln(os.Stderr, "usage: mkicon <file.ico>")
 		os.Exit(2)
 	}
 	sizes := []int{16, 20, 24, 32, 40, 48, 64, 256}

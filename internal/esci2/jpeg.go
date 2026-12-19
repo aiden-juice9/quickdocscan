@@ -5,7 +5,7 @@ import (
 	"errors"
 )
 
-var errNoSOF = errors.New("esci2: JPEG ohne Bildkopf")
+var errNoSOF = errors.New("esci2: JPEG without frame header")
 
 // sofOffset finds the frame header (SOF0–SOF2) and returns the offset of
 // its height field.

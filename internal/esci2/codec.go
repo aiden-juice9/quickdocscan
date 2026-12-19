@@ -35,15 +35,15 @@ func buildHeader(cmd string, payloadLen int) []byte {
 
 func parseHeader(b []byte) (cmd string, more int, err error) {
 	if len(b) < headerLen {
-		return "", 0, fmt.Errorf("esci2: Antwortkopf zu kurz (%d Byte)", len(b))
+		return "", 0, fmt.Errorf("esci2: reply header too short (%d bytes)", len(b))
 	}
 	cmd = string(b[:4])
 	if b[4] != 'x' {
-		return cmd, 0, fmt.Errorf("esci2: unbekannter Längentyp %q im Kopf %q", b[4], b[:headerLen])
+		return cmd, 0, fmt.Errorf("esci2: unknown length type %q in header %q", b[4], b[:headerLen])
 	}
 	n, perr := strconv.ParseUint(string(b[5:12]), 16, 32)
 	if perr != nil {
-		return cmd, 0, fmt.Errorf("esci2: Länge im Kopf %q nicht lesbar", b[:headerLen])
+		return cmd, 0, fmt.Errorf("esci2: cannot parse length in header %q", b[:headerLen])
 	}
 	return cmd, int(n), nil
 }

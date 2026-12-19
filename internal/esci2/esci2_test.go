@@ -54,7 +54,7 @@ func TestInfoAndCaps(t *testing.T) {
 		t.Errorf("Info = %+v", info)
 	}
 	if !info.Duplex || info.Alignment != "CNTR" || info.MaxWidth != 850 || info.MaxHeight != 12000 {
-		t.Errorf("Einzug falsch gelesen: %+v", info)
+		t.Errorf("feeder info parsed incorrectly: %+v", info)
 	}
 	if !caps.Duplex || !caps.Skew || !caps.JPEG || caps.MinDPI != 50 || caps.MaxDPI != 600 {
 		t.Errorf("Caps = %+v", caps)
@@ -76,18 +76,18 @@ func TestScanDuplexStack(t *testing.T) {
 		t.Fatalf("Scan = %v, %v", out, err)
 	}
 	if len(pages) != 6 {
-		t.Fatalf("%d Seiten statt 6", len(pages))
+		t.Fatalf("%d pages instead of 6", len(pages))
 	}
 	want := [][]byte{fronts[0], d.Blank, fronts[1], back, fronts[2], d.Blank}
 	for i, p := range pages {
 		if p.Back != (i%2 == 1) {
-			t.Errorf("Seite %d: Back = %v", i, p.Back)
+			t.Errorf("page %d:Back = %v", i, p.Back)
 		}
 		if !bytes.Equal(p.JPEG, want[i]) {
-			t.Errorf("Seite %d: Bilddaten weichen ab (%d statt %d Byte)", i, len(p.JPEG), len(want[i]))
+			t.Errorf("page %d: image data differs (%d instead of %d bytes)", i, len(p.JPEG), len(want[i]))
 		}
 		if p.Width != 64 || p.Height != 96 {
-			t.Errorf("Seite %d: %dx%d", i, p.Width, p.Height)
+			t.Errorf("page %d:%dx%d", i, p.Width, p.Height)
 		}
 	}
 	if err := s.Unlock(); err != nil {
@@ -100,7 +100,7 @@ func TestScanDuplexStack(t *testing.T) {
 	}
 	pages = nil
 	if out, err = s.Scan(context.Background(), a4, info, caps, func(p esci2.Page) { pages = append(pages, p) }); err != nil || len(pages) != 2 {
-		t.Fatalf("zweiter Stapel: %v, %v, %d Seiten", out, err, len(pages))
+		t.Fatalf("second stack: %v, %v, %d pages", out, err, len(pages))
 	}
 }
 
@@ -112,7 +112,7 @@ func TestBackFinishesBeforeFront(t *testing.T) {
 	small := testJPEG(t, 16, 16, 250)
 	d.ChunkSize = len(small) + 10
 	if len(big) < 3*d.ChunkSize {
-		t.Fatalf("Testbild zu klein: %d Byte", len(big))
+		t.Fatalf("test image too small: %d bytes", len(big))
 	}
 	d.Load(sim.Sheet{Front: big, Back: small}, sim.Sheet{Front: big, Back: small})
 	s, info, caps := open(t, d)
@@ -120,13 +120,13 @@ func TestBackFinishesBeforeFront(t *testing.T) {
 	if _, err := s.Scan(context.Background(), a4, info, caps, func(p esci2.Page) {
 		order = append(order, p.Back)
 		if want := map[bool][]byte{false: big, true: small}[p.Back]; !bytes.Equal(p.JPEG, want) {
-			t.Errorf("Seite %d: falsche Bilddaten", len(order))
+			t.Errorf("page %d: wrong image data", len(order))
 		}
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if len(order) != 4 || order[0] || !order[1] || order[2] || !order[3] {
-		t.Fatalf("Reihenfolge (true = Rückseite): %v", order)
+		t.Fatalf("order (true = back side): %v", order)
 	}
 }
 
@@ -138,7 +138,7 @@ func TestScanSimplex(t *testing.T) {
 	p.Duplex = false
 	n := 0
 	if _, err := s.Scan(context.Background(), p, info, caps, func(esci2.Page) { n++ }); err != nil || n != 2 {
-		t.Fatalf("%d Seiten, %v", n, err)
+		t.Fatalf("%d pages, %v", n, err)
 	}
 }
 
@@ -159,7 +159,7 @@ func TestStopButtonCancels(t *testing.T) {
 		t.Fatalf("Scan = %v, %v", out, err)
 	}
 	if n < 2 || n >= 6 {
-		t.Errorf("%d Seiten vor dem Stopp", n)
+		t.Errorf("%d pages before the stop", n)
 	}
 }
 
@@ -185,7 +185,7 @@ func TestEmptyFeeder(t *testing.T) {
 	n := 0
 	out, err := s.Scan(context.Background(), a4, info, caps, func(esci2.Page) { n++ })
 	if err != nil || out != esci2.Finished || n != 0 {
-		t.Fatalf("Scan = %v, %v, %d Seiten", out, err, n)
+		t.Fatalf("Scan = %v, %v, %d pages", out, err, n)
 	}
 }
 
@@ -205,31 +205,31 @@ func TestParameterBlock(t *testing.T) {
 		"#GMTRED h100", "#GMTGRN h100", "#GMTBLU h100", "#CMXUM08h009",
 	} {
 		if !strings.Contains(got, want) {
-			t.Errorf("Parameterblock enthält %q nicht", want)
+			t.Errorf("parameter block does not contain %q", want)
 		}
 	}
 	if len(d.LastParams)%4 != 0 {
-		t.Errorf("Parameterblock ist %d Byte lang, kein Vielfaches von 4", len(d.LastParams))
+		t.Errorf("parameter block is %d bytes long, not a multiple of 4", len(d.LastParams))
 	}
 }
 
 func TestFixJPEGHeight(t *testing.T) {
 	img := testJPEG(t, 40, 100, 80)
 	if w, h, c := esci2.JPEGSize(img); w != 40 || h != 100 || c != 1 {
-		t.Fatalf("JPEGSize = %d x %d, %d Kanäle", w, h, c)
+		t.Fatalf("JPEGSize = %d x %d, %d channels", w, h, c)
 	}
 	if esci2.FixJPEGHeight(img, 120) {
-		t.Error("Höhe darf nicht wachsen")
+		t.Error("height must not grow")
 	}
 	if !esci2.FixJPEGHeight(img, 64) {
-		t.Fatal("Höhe nicht gekürzt")
+		t.Fatal("height not shortened")
 	}
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(img))
 	if err != nil || cfg.Height != 64 || cfg.Width != 40 {
-		t.Fatalf("nach dem Kürzen: %+v, %v", cfg, err)
+		t.Fatalf("after shortening: %+v, %v", cfg, err)
 	}
 	if _, err := jpeg.Decode(bytes.NewReader(img)); err != nil {
-		t.Fatalf("gekürztes JPEG nicht lesbar: %v", err)
+		t.Fatalf("cannot decode shortened JPEG: %v", err)
 	}
 }
 
@@ -243,23 +243,23 @@ func TestBusyAfterScan(t *testing.T) {
 	for round := 1; round <= 2; round++ {
 		dev.Load(sim.Sheet{Front: sim.BlankPage(75)})
 		if err := sc.Lock(); err != nil {
-			t.Fatalf("Runde %d: Lock: %v", round, err)
+			t.Fatalf("round %d:Lock: %v", round, err)
 		}
 		info, err := sc.Info()
 		if err != nil {
-			t.Fatalf("Runde %d: INFO: %v", round, err)
+			t.Fatalf("round %d:INFO: %v", round, err)
 		}
 		caps, _ := sc.Capabilities()
 		pages := 0
 		p := esci2.Params{Duplex: true, Mode: esci2.Color, DPI: 75, JPEGQuality: 80, WidthMM: 210, HeightMM: 297}
 		if _, err := sc.Scan(context.Background(), p, info, caps, func(esci2.Page) { pages++ }); err != nil {
-			t.Fatalf("Runde %d: Scan: %v", round, err)
+			t.Fatalf("round %d:Scan: %v", round, err)
 		}
 		if pages != 2 {
-			t.Errorf("Runde %d: %d Seiten", round, pages)
+			t.Errorf("round %d: %d pages", round, pages)
 		}
 		if err := sc.Unlock(); err != nil {
-			t.Fatalf("Runde %d: FIN direkt nach dem Scan: %v", round, err)
+			t.Fatalf("round %d: FIN right after the scan: %v", round, err)
 		}
 	}
 }
@@ -279,10 +279,10 @@ func TestLockRecoversStaleSession(t *testing.T) {
 
 	sc := esci2.New(dev)
 	if err := sc.Lock(); err != nil {
-		t.Fatalf("Lock nach verwaister Sitzung: %v", err)
+		t.Fatalf("Lock after stale session: %v", err)
 	}
 	if _, err := sc.Info(); err != nil {
-		t.Fatalf("INFO nach dem Neuaufsetzen: %v", err)
+		t.Fatalf("INFO after resync: %v", err)
 	}
 	if err := sc.Unlock(); err != nil {
 		t.Fatal(err)
