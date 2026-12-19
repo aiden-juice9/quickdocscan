@@ -20,14 +20,36 @@ async function post(url, body) {
   return true;
 }
 
+// Einblenden und Ausblenden von Schublade, Vollansicht und Meldung.
+// Beim Ausblenden läuft erst die Animation der Klasse "closing" (style.css),
+// danach verschwindet das Element. Die Dauer passt zu den Keyframes dort.
+const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+const hideTimers = new WeakMap();
+function show(node) {
+  clearTimeout(hideTimers.get(node));
+  node.classList.remove("closing");
+  node.hidden = false;
+}
+function hide(node) {
+  if (node.hidden || node.classList.contains("closing")) return;
+  if (calm.matches) { node.hidden = true; return; }
+  node.classList.add("closing");
+  hideTimers.set(node, setTimeout(() => {
+    node.hidden = true;
+    node.classList.remove("closing");
+  }, 160));
+}
+
 let toastTimer = 0;
 function toast(text, level) {
   const el = $("toast");
+  el.hidden = true; // Animation neu starten, falls schon eine Meldung steht
   el.textContent = text;
   el.className = "toast" + (level === "error" ? " error" : "");
-  el.hidden = false;
+  void el.offsetWidth;
+  show(el);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.hidden = true; }, level === "error" ? 9000 : 4500);
+  toastTimer = setTimeout(() => hide(el), level === "error" ? 9000 : 4500);
 }
 
 function el(tag, cls, text) {
@@ -35,6 +57,26 @@ function el(tag, cls, text) {
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;
   return e;
+}
+
+// Symbol aus dem Sprite in index.html.
+const SVG = "http://www.w3.org/2000/svg";
+function icon(name) {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("class", "ic");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(SVG, "use");
+  use.setAttribute("href", "#i-" + name);
+  svg.append(use);
+  return svg;
+}
+
+// Knopf mit Symbol und Beschriftung. Die Beschriftung steht in .lbl.
+function button(cls, symbol, text) {
+  const b = el("button", cls);
+  b.type = "button";
+  b.append(icon(symbol), el("span", "lbl", text));
+  return b;
 }
 
 function kb(bytes) {
@@ -47,11 +89,12 @@ function kb(bytes) {
 function renderDevice() {
   const d = state.device;
   const labels = {
-    disconnected: "Scanner nicht verbunden",
-    idle: "Bereit · " + d.model,
+    disconnected: "Nicht verbunden",
+    idle: "Bereit",
     scanning: "Scannt …",
   };
   $("status").className = "status " + d.state;
+  $("status-name").textContent = d.model || "Scanner";
   $("status-text").textContent = labels[d.state] || d.state;
   $("btn-start").disabled = d.state !== "idle";
   $("btn-stop").disabled = d.state !== "scanning";
@@ -64,28 +107,48 @@ function renderDevice() {
 
 // ---------- Dokumente ----------
 
-function metaText(doc) {
+// Angaben unter dem Namen als schlichte Textzeile: [Text, Art].
+// Die Art färbt den Text und setzt bei Zuständen einen Punkt davor (style.css, .fact).
+function metaParts(doc) {
   const kept = doc.pages.filter((p) => !p.removed).length;
   const dropped = doc.pages.length - kept;
   const pages = kept === 1 ? "1 Seite" : kept + " Seiten";
-  const extra = dropped > 0 ? ", " + dropped + " aussortiert" : "";
   switch (doc.state) {
-    case "scanning": return "Scannt … " + doc.pages.length + " Seiten bisher";
-    case "processing": return "Erkenne Text und schreibe PDF …";
-    case "saved": return pages + extra + " · " + kb(doc.bytes) + " · gespeichert";
-    case "empty": return "Keine Seite übrig, kein PDF";
-    case "error": return doc.error || "Fehler";
+    case "scanning": return [["Scannt … " + doc.pages.length + " Seiten bisher", "live"]];
+    case "processing": return [["Erkenne Text und schreibe PDF …", "live"]];
+    case "saved": {
+      const parts = [[pages, ""]];
+      if (dropped > 0) parts.push([dropped + " aussortiert", "warn"]);
+      parts.push([kb(doc.bytes), ""], ["gespeichert", "ok"]);
+      return parts;
+    }
+    case "empty": return [["Keine Seite übrig, kein PDF", "warn"]];
+    case "error": return [[doc.error || "Fehler", "error"]];
   }
-  return "";
+  return [];
 }
 
-function renderPage(doc, page, node) {
+function openLightbox(doc, page) {
+  const img = $("lightbox-img");
+  img.src = `/api/docs/${doc.id}/pages/${page.id}/image`;
+  img.style.transform = `rotate(${page.rotate}deg)`;
+  img.classList.toggle("side", page.rotate % 180 !== 0);
+  show($("lightbox"));
+}
+
+// order zählt die Seiten, die in diesem Durchlauf neu dazukommen (gestaffelter Einflug).
+function renderPage(doc, page, node, order) {
   const sig = JSON.stringify([page, doc.state]);
   if (node && node.dataset.sig === sig) return node;
 
   const fresh = el("div", "page" + (page.removed ? " removed" : ""));
   fresh.dataset.id = page.id;
   fresh.dataset.sig = sig;
+  if (!node && order >= 0) {
+    fresh.classList.add("enter");
+    fresh.style.setProperty("--i", Math.min(order, 8));
+    fresh.addEventListener("animationend", () => fresh.classList.remove("enter"), { once: true });
+  }
 
   const busy = doc.state === "scanning" || doc.state === "processing";
   const cut = el("button", "cut");
@@ -101,6 +164,7 @@ function renderPage(doc, page, node) {
     const img = el("img");
     img.alt = "Seite " + page.id.slice(1).replace(/^0+/, "");
     img.loading = "lazy";
+    img.onload = img.onerror = () => img.classList.add("in");
     img.src = `/api/docs/${doc.id}/pages/${page.id}/thumb?v=${page.version}`;
     thumb.append(img);
   } else {
@@ -108,18 +172,20 @@ function renderPage(doc, page, node) {
   }
   thumb.onclick = (ev) => {
     if (ev.target.closest(".tools")) return;
-    $("lightbox-img").src = `/api/docs/${doc.id}/pages/${page.id}/image`;
-    $("lightbox-img").style.transform = `rotate(${page.rotate}deg)`;
-    $("lightbox").hidden = false;
+    openLightbox(doc, page);
   };
 
   if (!busy) {
     const tools = el("div", "tools");
-    const left = el("button", "", "↺");
+    const left = el("button");
+    left.append(icon("rotl"));
     left.title = "Nach links drehen";
+    left.setAttribute("aria-label", left.title);
     left.onclick = () => post(`/api/docs/${doc.id}/pages/${page.id}/rotate`, { counterclockwise: true });
-    const right = el("button", "", "↻");
+    const right = el("button");
+    right.append(icon("rotr"));
     right.title = "Nach rechts drehen";
+    right.setAttribute("aria-label", right.title);
     right.onclick = () => post(`/api/docs/${doc.id}/pages/${page.id}/rotate`, {});
     const toggle = el("button", "", page.removed ? "zurückholen" : "aussortieren");
     toggle.onclick = () => post(`/api/docs/${doc.id}/pages/${page.id}/remove`, { removed: !page.removed });
@@ -138,14 +204,26 @@ function renderPage(doc, page, node) {
   return fresh;
 }
 
-function renderDoc(doc, node) {
+// Aufbau eines Dokuments:
+//   article.doc.<zustand>
+//     .doc-head > .doc-title (input.doc-name, .doc-meta), .doc-actions (Knöpfe)
+//     .doc-progress
+//     .pages
+function renderDoc(doc, node, order) {
   if (!node) {
     node = el("article", "doc");
     node.dataset.id = doc.id;
+    node.dataset.new = "1";
+    node.style.setProperty("--i", Math.min(order, 6));
+    node.addEventListener("animationend", (ev) => {
+      if (ev.target === node) delete node.dataset.new;
+    });
+
     const head = el("div", "doc-head");
     const name = el("input", "doc-name");
     name.type = "text";
     name.spellcheck = false;
+    name.setAttribute("aria-label", "Name des Dokuments");
     name.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter") name.blur();
       if (ev.key === "Escape") { name.value = name.dataset.saved; name.blur(); }
@@ -154,41 +232,66 @@ function renderDoc(doc, node) {
       if (name.value.trim() === name.dataset.saved) return;
       if (!(await post(`/api/docs/${doc.id}/rename`, { name: name.value }))) name.value = name.dataset.saved;
     });
-    const meta = el("span", "doc-meta");
-    const again = el("button", "btn small", "Erneut speichern");
+    const title = el("div", "doc-title");
+    title.append(name, el("div", "doc-meta"));
+
+    const again = button("btn small primary again", "rotr", "Erneut speichern");
     again.onclick = () => post(`/api/docs/${doc.id}/save`);
-    const open = el("button", "btn small", "Öffnen");
+    const open = button("btn small primary open", "open", "Öffnen");
     open.onclick = () => post(`/api/docs/${doc.id}/open`, {});
-    const reveal = el("button", "btn small ghost", "Im Ordner zeigen");
+    const reveal = button("btn small reveal", "folder", "Im Ordner zeigen");
+    reveal.title = "Im Ordner zeigen";
     reveal.onclick = () => post(`/api/docs/${doc.id}/open`, { reveal: true });
-    const del = el("button", "btn small ghost", "Löschen");
+    const del = button("btn small ghost del", "trash", "Löschen");
+    del.title = "Löschen";
+    const delText = del.querySelector(".lbl");
     del.onclick = () => {
       if (del.dataset.armed === "1") { post(`/api/docs/${doc.id}/delete`); return; }
       del.dataset.armed = "1";
-      del.textContent = "Wirklich löschen?";
-      setTimeout(() => { del.dataset.armed = ""; del.textContent = "Löschen"; }, 3000);
+      delText.textContent = "Wirklich löschen?";
+      setTimeout(() => { del.dataset.armed = ""; delText.textContent = "Löschen"; }, 3000);
     };
-    head.append(name, meta, el("span", "spacer"), again, open, reveal, del);
-    node.append(head, el("div", "pages"));
+    const actions = el("div", "doc-actions");
+    actions.append(again, open, reveal, del);
+
+    head.append(title, actions);
+    const progress = el("div", "doc-progress");
+    progress.append(el("i"));
+    node.append(head, progress, el("div", "pages"));
   }
   node.className = "doc " + doc.state;
-  const [name, meta, , again, open, reveal, del] = node.querySelector(".doc-head").children;
+  const pick = (sel) => node.querySelector(sel);
+  const name = pick(".doc-name");
+  const meta = pick(".doc-meta");
+  const again = pick(".again");
+  const open = pick(".open");
+  const reveal = pick(".reveal");
+  const del = pick(".del");
+
   again.hidden = doc.state !== "error";
   const shown = doc.name || "Neues Dokument";
   if (document.activeElement !== name) name.value = shown;
   name.dataset.saved = shown;
   const busy = doc.state === "scanning" || doc.state === "processing";
   name.disabled = busy || !doc.name;
-  meta.textContent = metaText(doc);
-  meta.className = "doc-meta" + (doc.state === "error" ? " error" : "");
+
+  const parts = metaParts(doc);
+  const metaSig = JSON.stringify(parts);
+  if (meta.dataset.sig !== metaSig) {
+    meta.dataset.sig = metaSig;
+    meta.replaceChildren(...parts.map(([text, kind]) => el("span", "fact" + (kind ? " " + kind : ""), text)));
+  }
   open.disabled = reveal.disabled = !doc.path;
   del.disabled = busy;
 
-  const box = node.querySelector(".pages");
+  const box = pick(".pages");
   const old = new Map([...box.children].map((c) => [c.dataset.id, c]));
   let prev = null;
+  let added = firstLoad ? -1 : 0; // beim ersten Laden fliegen nur die Dokumente ein
   for (const page of doc.pages) {
-    const pn = renderPage(doc, page, old.get(page.id));
+    const known = old.get(page.id);
+    const pn = renderPage(doc, page, known, added);
+    if (!known && added >= 0) added++;
     old.delete(page.id);
     if (prev ? prev.nextSibling !== pn : box.firstChild !== pn) {
       box.insertBefore(pn, prev ? prev.nextSibling : box.firstChild);
@@ -203,8 +306,11 @@ function renderDocs() {
   const box = $("docs");
   const old = new Map([...box.children].map((c) => [c.dataset.id, c]));
   let prev = null;
+  let added = 0;
   for (const doc of state.docs) {
-    const dn = renderDoc(doc, old.get(doc.id));
+    const known = old.get(doc.id);
+    const dn = renderDoc(doc, known, added);
+    if (!known) added++;
     old.delete(doc.id);
     if (prev ? prev.nextSibling !== dn : box.firstChild !== dn) {
       box.insertBefore(dn, prev ? prev.nextSibling : box.firstChild);
@@ -299,17 +405,25 @@ function connect() {
 $("btn-start").onclick = () => post("/api/scan/start");
 $("btn-stop").onclick = () => post("/api/scan/stop");
 $("btn-folder").onclick = () => post("/api/open-target");
-$("btn-settings").onclick = () => { $("drawer").hidden = !$("drawer").hidden; };
-$("drawer-close").onclick = () => { $("drawer").hidden = true; };
+function setDrawer(open) {
+  if (open) show($("drawer")); else hide($("drawer"));
+  $("btn-settings").setAttribute("aria-expanded", String(open));
+}
+function closeLightbox() { hide($("lightbox")); }
+$("btn-settings").onclick = () => {
+  const d = $("drawer");
+  setDrawer(d.hidden || d.classList.contains("closing"));
+};
+$("drawer-close").onclick = () => setDrawer(false);
 for (const id of ["cfg-target", "cfg-dpi", "cfg-color", "cfg-duplex", "cfg-blank", "cfg-separator", "cfg-window"]) {
   $(id).addEventListener("change", saveConfig);
 }
 $("sim-load").onclick = () => post("/api/sim/load");
 $("sim-start").onclick = () => post("/api/sim/press", { button: "start" });
 $("sim-stop").onclick = () => post("/api/sim/press", { button: "stop" });
-$("lightbox").onclick = () => { $("lightbox").hidden = true; };
+$("lightbox").onclick = closeLightbox;
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape") { $("lightbox").hidden = true; $("drawer").hidden = true; }
+  if (ev.key === "Escape") { closeLightbox(); setDrawer(false); }
 });
 
 connect();
