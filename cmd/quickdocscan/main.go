@@ -27,6 +27,7 @@ import (
 	"quickdocscan/internal/app"
 	"quickdocscan/internal/esci2"
 	"quickdocscan/internal/sim"
+	"quickdocscan/internal/tray"
 	"quickdocscan/internal/window"
 	"quickdocscan/web"
 )
@@ -190,7 +191,35 @@ func runDaemon(o options) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	if !o.noWindow && cfg.TrayIcon {
+		go func() {
+			err := tray.Run(ctx, tray.Options{
+				Tip:     "Quick Document Scan",
+				OnClick: a.ShowWindow,
+				Items: []tray.Item{
+					{Label: "Öffnen", Default: true, Do: a.ShowWindow},
+					{Label: "Scannen", Do: func() {
+						if err := a.RequestScan(); err != nil {
+							logger.Printf("Scan über das Symbol: %v", err)
+						}
+					}},
+					{Label: "Scan-Ordner öffnen", Do: func() {
+						if err := openPath(a.Config().TargetDir, false); err != nil {
+							logger.Printf("Scan-Ordner: %v", err)
+						}
+					}},
+					{Separator: true},
+					{Label: "Beenden", Do: stop},
+				},
+			})
+			if err != nil {
+				logger.Printf("Symbol im Infobereich: %v", err)
+			}
+		}()
+	}
 	a.Run(ctx)
+	// Mit dem Dienst endet auch das Fenster, auch das vorgeladene.
+	window.Quit(cfg.Listen)
 	shutdown, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	srv.Shutdown(shutdown)

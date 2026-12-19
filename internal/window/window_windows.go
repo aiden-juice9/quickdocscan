@@ -22,6 +22,8 @@ import (
 
 	"github.com/jchv/go-webview2/pkg/edge"
 	"golang.org/x/sys/windows"
+
+	"quickdocscan/internal/icon"
 )
 
 const title = "Quick Document Scan"
@@ -79,6 +81,7 @@ var (
 	procGetDpiForWindow  = user32.NewProc("GetDpiForWindow")
 	procGetDpiForSystem  = user32.NewProc("GetDpiForSystem")
 	procMetricsForDpi    = user32.NewProc("GetSystemMetricsForDpi")
+	procGetMetrics       = user32.NewProc("GetSystemMetrics")
 	procSetDpiAwareness  = user32.NewProc("SetProcessDpiAwarenessContext")
 	procSystemParameters = user32.NewProc("SystemParametersInfoW")
 	procLoadCursor       = user32.NewProc("LoadCursorW")
@@ -169,6 +172,7 @@ var (
 	hwnd       uintptr
 	keepLoaded bool
 	msgShow    uint32
+	msgQuit    uint32
 	pageURL    string
 	pickStart  string // Ordner, in dem der Ordnerdialog beginnt
 	online     = true
@@ -206,6 +210,16 @@ func Show(instance string) bool {
 	return true
 }
 
+// Quit beendet das laufende Fenster eines Dienstes, auch ein vorgeladenes.
+func Quit(instance string) {
+	h, _, _ := procFindWindow.Call(uintptr(unsafe.Pointer(utf16(className(instance)))), 0)
+	if h == 0 {
+		return
+	}
+	msgID, _, _ := procRegisterMessage.Call(uintptr(unsafe.Pointer(utf16("quickdocscan-beenden"))))
+	procPostMessage.Call(h, msgID, 0, 0)
+}
+
 // Open zeigt url in einem Fenster und kehrt zurück, wenn es beendet
 // wird. Läuft schon ein Fenster für diesen Dienst, blendet der Aufruf es
 // ein und kehrt sofort zurück.
@@ -213,6 +227,8 @@ func Open(url, dataDir string, o Options) error {
 	class := className(o.Instance)
 	msgID, _, _ := procRegisterMessage.Call(uintptr(unsafe.Pointer(utf16("quickdocscan-zeigen"))))
 	msgShow = uint32(msgID)
+	msgID, _, _ = procRegisterMessage.Call(uintptr(unsafe.Pointer(utf16("quickdocscan-beenden"))))
+	msgQuit = uint32(msgID)
 
 	mutex, err := windows.CreateMutex(nil, false, utf16("Local\\"+class))
 	if err == windows.ERROR_ALREADY_EXISTS {
@@ -237,13 +253,21 @@ func Open(url, dataDir string, o Options) error {
 
 	instance, _, _ := procGetModuleHandle.Call(0)
 	cursor, _, _ := procLoadCursor.Call(0, idcArrow)
-	icon, _, _ := procLoadIcon.Call(0, idiApplication)
+	// Großes Symbol für Alt+Tab, kleines für die Taskleiste.
+	const smCxIcon, smCxSmIcon = 11, 49
+	large, _, _ := procGetMetrics.Call(smCxIcon)
+	small, _, _ := procGetMetrics.Call(smCxSmIcon)
+	iconLarge, iconSmall := icon.Handle(int(large)), icon.Handle(int(small))
+	if iconLarge == 0 || iconSmall == 0 {
+		iconLarge, _, _ = procLoadIcon.Call(0, idiApplication)
+		iconSmall = iconLarge
+	}
 	// COLORREF ist 0x00BBGGRR.
 	bg := o.Background
 	brush, _, _ := procCreateSolidBrush.Call(uintptr(bg>>16&0xFF | bg&0xFF00 | bg&0xFF<<16))
 	wc := wndClassEx{
 		WndProc: windows.NewCallback(wndProc), Instance: instance,
-		Icon: icon, IconSm: icon, Cursor: cursor, Background: brush,
+		Icon: iconLarge, IconSm: iconSmall, Cursor: cursor, Background: brush,
 		ClassName: utf16(class),
 	}
 	wc.Size = uint32(unsafe.Sizeof(wc))
@@ -380,6 +404,9 @@ func wndProc(h, msg, wparam, lparam uintptr) uintptr {
 		return 0
 	case msgShow:
 		show()
+		return 0
+	case msgQuit:
+		procDestroyWindow.Call(h)
 		return 0
 	case wmOnline:
 		setOnline(wparam != 0)

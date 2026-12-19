@@ -19,6 +19,8 @@ type Config struct {
 	// KeepWindowLoaded lädt das Fenster beim Start des Dienstes
 	// unsichtbar vor und behält es nach dem Schließen im Speicher.
 	KeepWindowLoaded bool `toml:"keep_window_loaded" json:"keepWindowLoaded"`
+	// TrayIcon zeigt das Programm im Infobereich der Taskleiste.
+	TrayIcon bool `toml:"tray_icon" json:"trayIcon"`
 
 	Scan   ScanConfig   `toml:"scan" json:"scan"`
 	Pages  PagesConfig  `toml:"pages" json:"pages"`
@@ -70,6 +72,7 @@ func DefaultConfig() Config {
 		Listen:           "127.0.0.1:47410",
 		ShowWindowOnScan: true,
 		KeepWindowLoaded: true,
+		TrayIcon:         true,
 		KeepDays:         14,
 		Scan: ScanConfig{
 			DPI: 300, Color: "color", Duplex: true, JPEGQuality: 90,
