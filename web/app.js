@@ -192,6 +192,17 @@ function renderDevice() {
 // Angaben unter dem Namen als schlichte Textzeile: [Text, Art].
 // Die Art färbt den Text und setzt bei Zuständen einen Punkt davor (style.css, .fact).
 function metaParts(doc) {
+  const parts = stateParts(doc);
+  // Append mode: the document is open, the next scan adds its pages to it.
+  if (doc.id === state.device.appendDoc) {
+    parts.push([t("doc.append.open"), "append"]);
+    const left = appendLeft();
+    if (left !== null) parts.push([t("doc.append.left", { n: num(left) }), ""]);
+  }
+  return parts;
+}
+
+function stateParts(doc) {
   const kept = doc.pages.filter((p) => !p.removed).length;
   const dropped = doc.pages.length - kept;
   switch (doc.state) {
@@ -209,6 +220,14 @@ function metaParts(doc) {
   return [];
 }
 
+// appendLeft returns the seconds left until the open document closes.
+// null: there is no deadline (the service then reports the zero time).
+function appendLeft() {
+  const until = Date.parse(state.device.appendUntil);
+  if (!(until > 0)) return null;
+  return Math.max(0, Math.ceil((until - Date.now()) / 1000));
+}
+
 function renderMeta(doc, meta) {
   const parts = metaParts(doc);
   const sig = JSON.stringify(parts);
@@ -216,6 +235,14 @@ function renderMeta(doc, meta) {
   meta.dataset.sig = sig;
   meta.replaceChildren(...parts.map(([text, kind]) => el("span", "fact" + (kind ? " " + kind : ""), text)));
 }
+
+// Updates the remaining time of the open document four times a second.
+setInterval(() => {
+  if (!state || !state.device.appendDoc || appendLeft() === null) return;
+  const doc = state.docs.find((d) => d.id === state.device.appendDoc);
+  const node = [...$("docs").children].find((c) => c.dataset.id === state.device.appendDoc);
+  if (doc && node) renderMeta(doc, node.querySelector(".doc-meta"));
+}, 250);
 
 function openLightbox(doc, page) {
   const img = $("lightbox-img");
@@ -326,6 +353,8 @@ function renderDoc(doc, node, order) {
     title.append(name, el("div", "doc-meta"));
 
     // The labels are set below, on every change of the language.
+    const finish = button("btn small finish", "check", "");
+    finish.onclick = () => post("/api/append/finish");
     const again = button("btn small primary again", "rotr", "");
     again.onclick = () => post(`/api/docs/${doc.id}/save`);
     const open = button("btn small primary open", "open", "");
@@ -341,7 +370,7 @@ function renderDoc(doc, node, order) {
       setTimeout(() => { del.dataset.armed = ""; delText.textContent = t("doc.delete"); }, 3000);
     };
     const actions = el("div", "doc-actions");
-    actions.append(again, open, reveal, del);
+    actions.append(finish, again, open, reveal, del);
 
     head.append(title, actions);
     const progress = el("div", "doc-progress");
@@ -352,6 +381,7 @@ function renderDoc(doc, node, order) {
   const pick = (sel) => node.querySelector(sel);
   const name = pick(".doc-name");
   const meta = pick(".doc-meta");
+  const finish = pick(".btn.finish");
   const again = pick(".btn.again");
   const open = pick(".btn.open");
   const reveal = pick(".btn.reveal");
@@ -361,6 +391,7 @@ function renderDoc(doc, node, order) {
     node.dataset.lang = lang;
     const label = (btn, text) => { btn.querySelector(".lbl").textContent = text; };
     name.setAttribute("aria-label", t("doc.name.label"));
+    label(finish, t("doc.finish"));
     label(again, t("doc.saveAgain"));
     label(open, t("doc.open"));
     label(reveal, t("doc.reveal"));
@@ -368,6 +399,7 @@ function renderDoc(doc, node, order) {
     label(del, del.dataset.armed === "1" ? t("doc.delete.confirm") : t("doc.delete"));
     del.title = t("doc.delete");
   }
+  finish.hidden = doc.id !== state.device.appendDoc;
   again.hidden = doc.state !== "error";
   const shown = doc.name || t("doc.new");
   if (document.activeElement !== name) name.value = shown;
@@ -432,6 +464,14 @@ function fillSelect(sel, sig, options) {
   if (keep !== "") sel.value = keep;
 }
 
+// appendLabel returns the option text for the append setting: 0 is off,
+// -1 is without deadline, any other value is a number of seconds.
+function appendLabel(secs) {
+  if (secs === 0) return t("settings.append.off");
+  if (secs < 0) return t("settings.append.manual");
+  return tn("settings.append.seconds", secs);
+}
+
 function renderConfig() {
   const c = state.config;
   const d = state.device;
@@ -445,10 +485,17 @@ function renderConfig() {
   const codes = state.languages.map((l) => l.code);
   fillSelect($("cfg-language"), lang + "|" + codes.join(),
     [["auto", t("settings.language.auto")], ...state.languages.map((l) => [l.code, l.name])]);
+  // Append mode: off, 10 and 30 seconds, no deadline, plus the configured
+  // value if it is none of these.
+  const secs = c.pages.appendSeconds;
+  const steps = [...new Set([10, 30, ...(secs > 0 ? [secs] : [])])].sort((a, b) => a - b);
+  const values = [0, ...steps, -1];
+  fillSelect($("cfg-append"), lang + "|" + values.join(), values.map((v) => [String(v), appendLabel(v)]));
 
   if (!$("drawer").hidden && $("drawer").contains(document.activeElement)) return;
   $("cfg-target").value = c.targetDir;
   $("cfg-language").value = codes.includes(c.language) ? c.language : "auto";
+  $("cfg-append").value = String(secs);
   $("cfg-dpi").value = String(c.scan.dpi);
   $("cfg-color").value = c.scan.color;
   $("cfg-duplex").checked = c.scan.duplex;
@@ -467,7 +514,11 @@ function saveConfig() {
       color: $("cfg-color").value,
       duplex: $("cfg-duplex").checked,
     },
-    pages: { dropBlank: $("cfg-blank").checked, separatorSheet: $("cfg-separator").checked },
+    pages: {
+      dropBlank: $("cfg-blank").checked,
+      separatorSheet: $("cfg-separator").checked,
+      appendSeconds: Number($("cfg-append").value),
+    },
   });
 }
 
@@ -538,7 +589,7 @@ $("btn-settings").onclick = () => {
   setDrawer(d.hidden || d.classList.contains("closing"));
 };
 $("drawer-close").onclick = () => setDrawer(false);
-for (const id of ["cfg-target", "cfg-dpi", "cfg-color", "cfg-duplex", "cfg-blank", "cfg-separator", "cfg-window", "cfg-language"]) {
+for (const id of ["cfg-target", "cfg-dpi", "cfg-color", "cfg-append", "cfg-duplex", "cfg-blank", "cfg-separator", "cfg-window", "cfg-language"]) {
   $(id).addEventListener("change", saveConfig);
 }
 $("sim-load").onclick = () => post("/api/sim/load");

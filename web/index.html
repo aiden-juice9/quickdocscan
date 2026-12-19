@@ -27,6 +27,7 @@
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M10 11v5.5M14 11v5.5M6.5 7l.8 11.2a2 2 0 0 0 2 1.8h5.4a2 2 0 0 0 2-1.8L17.5 7M9.5 7V5.3A1.3 1.3 0 0 1 10.8 4h2.4a1.3 1.3 0 0 1 1.3 1.3V7"/></symbol>
   <symbol id="i-open" viewBox="0 0 24 24"><path d="M14 4.5h5.5V10M19.5 4.5l-8.5 8.5M17.5 14v3.5a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2H10"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
 </svg>
 
 <!-- Linke Leiste: Zeichen oben, Werkzeuge darunter, Einstellungen unten. -->
@@ -105,6 +106,11 @@
       </select>
     </label>
   </div>
+  <!-- Append mode. app.js fills in the options: off, 10 and 30 seconds, no deadline, plus the configured value if it differs. -->
+  <label class="field"><span data-i18n="settings.append">Keep open for more pages</span>
+    <select id="cfg-append"></select>
+    <span class="help" data-i18n="settings.append.hint">The document stays open after the scan. The green button appends more pages.</span>
+  </label>
   <div class="checks">
     <label class="check"><input type="checkbox" id="cfg-duplex"> <span data-i18n="settings.duplex">Scan both sides</span></label>
     <label class="check"><input type="checkbox" id="cfg-blank"> <span data-i18n="settings.dropBlank">Drop blank pages</span></label>
