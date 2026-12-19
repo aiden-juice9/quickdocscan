@@ -33,6 +33,12 @@ type DeviceState struct {
 	SimSheets  int    `json:"simSheets"`
 	LastPacket string `json:"lastPacket"` // letztes Tastenpaket in Hex
 	Buttons    bool   `json:"buttons"`    // Tasten am Gerät werden gemeldet
+
+	// Nachlege-Modus: An AppendDoc hängt der nächste Scan an. AppendUntil
+	// ist das Ende der Frist. Der Nullwert heißt: offen, bis der Nutzer
+	// abschließt.
+	AppendDoc   string    `json:"appendDoc"`
+	AppendUntil time.Time `json:"appendUntil"`
 }
 
 // Notice ist eine Meldung an den Nutzer.
@@ -69,6 +75,10 @@ type App struct {
 	taken   map[string]bool // vergebene, noch nicht geschriebene Dateinamen
 	timers  map[string]*time.Timer
 	scanReq chan struct{}
+
+	scanDoc     string      // Dokument, in das gerade gescannt wird
+	appendTimer *time.Timer // beendet die Frist zum Nachlegen
+	appendGen   int         // zählt die Fristen, damit ein alter Timer nichts schließt
 
 	sem     chan struct{} // begrenzt die gleichzeitige Seitenverarbeitung
 	writeMu sync.Mutex
@@ -129,6 +139,9 @@ func (a *App) SetConfig(cfg Config) error {
 	cfg.Listen, cfg.Device = a.cfg.Listen, a.cfg.Device
 	a.cfg = cfg
 	a.mu.Unlock()
+	if cfg.Pages.AppendSeconds == 0 {
+		a.FinishAppend()
+	}
 	a.hub.Notify()
 	return SaveConfig(a.dirs.ConfigFile(), cfg)
 }
@@ -331,10 +344,15 @@ func (a *App) serve(ctx context.Context, t esci2.Transport) error {
 		case pkt := <-events:
 			kind := a.classify(pkt)
 			a.log.Printf("Tastenpaket %s (%s)", hex.EncodeToString(pkt), kind)
-			if kind == "start" {
+			switch kind {
+			case "start":
 				if err := a.runScan(ctx, sc, info, caps, events, "Taste am Gerät"); err != nil {
 					return err
 				}
+			case "stop":
+				// Außerhalb eines Scans schließt die rote Taste das
+				// offene Dokument ab.
+				a.FinishAppend()
 			}
 		case <-a.scanReq:
 			if err := a.runScan(ctx, sc, info, caps, events, "Oberfläche"); err != nil {
@@ -391,6 +409,89 @@ func (a *App) StopScan() {
 
 func (a *App) params() esci2.Params { return a.Config().Scan.Params() }
 
+// ---------- Nachlegen ----------
+
+// openAppend hält ein Dokument nach dem Scan offen. Der nächste Scan
+// hängt seine Seiten daran an, statt ein neues Dokument zu beginnen.
+func (a *App) openAppend(docID string) {
+	secs := a.Config().Pages.AppendSeconds
+	if secs == 0 {
+		return
+	}
+	a.mu.Lock()
+	if a.appendTimer != nil {
+		a.appendTimer.Stop()
+		a.appendTimer = nil
+	}
+	a.appendGen++
+	gen := a.appendGen
+	a.dev.AppendDoc, a.dev.AppendUntil = docID, time.Time{}
+	if secs > 0 {
+		wait := time.Duration(secs) * time.Second
+		a.dev.AppendUntil = time.Now().Add(wait)
+		a.appendTimer = time.AfterFunc(wait, func() { a.closeAppend(gen) })
+	}
+	a.mu.Unlock()
+	a.hub.Notify()
+}
+
+// FinishAppend schließt das offene Dokument ab. Der nächste Scan beginnt
+// ein neues.
+func (a *App) FinishAppend() { a.closeAppend(0) }
+
+// closeAppend beendet die Frist. gen 0 beendet jede, sonst nur die mit
+// dieser Nummer.
+func (a *App) closeAppend(gen int) {
+	a.mu.Lock()
+	if a.dev.AppendDoc == "" || (gen != 0 && gen != a.appendGen) {
+		a.mu.Unlock()
+		return
+	}
+	if a.appendTimer != nil {
+		a.appendTimer.Stop()
+		a.appendTimer = nil
+	}
+	a.dev.AppendDoc, a.dev.AppendUntil = "", time.Time{}
+	a.mu.Unlock()
+	a.hub.Notify()
+}
+
+// takeAppend liefert das Dokument, an das ein neuer Scan anhängt, wenn
+// eins offen ist und zur Auflösung passt.
+func (a *App) takeAppend(dpi int) (Doc, bool) {
+	a.mu.Lock()
+	id, until := a.dev.AppendDoc, a.dev.AppendUntil
+	a.mu.Unlock()
+	if id == "" || (!until.IsZero() && time.Now().After(until)) {
+		return Doc{}, false
+	}
+	d, ok := a.store.Get(id)
+	if !ok || d.DPI != dpi {
+		return Doc{}, false
+	}
+	return d, true
+}
+
+// moveAppend überträgt die Frist auf ein anderes Dokument, zum Beispiel
+// auf das letzte nach dem Teilen an einem Trennblatt.
+func (a *App) moveAppend(from, to string) {
+	a.mu.Lock()
+	moved := a.dev.AppendDoc == from
+	if moved {
+		a.dev.AppendDoc = to
+	}
+	a.mu.Unlock()
+	if moved {
+		a.hub.Notify()
+	}
+}
+
+func (a *App) scanning(docID string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.scanDoc == docID
+}
+
 // Params übersetzt die Einstellungen in Scanparameter.
 func (c ScanConfig) Params() esci2.Params {
 	p := esci2.Params{
@@ -429,11 +530,35 @@ func (a *App) runScan(ctx context.Context, sc *esci2.Scanner, info esci2.Info, c
 	if !caps.Duplex {
 		params.Duplex = false
 	}
-	doc, err := a.store.NewDoc(params.DPI, StateScanning)
-	if err != nil {
-		a.notify("error", "Spool-Ordner nicht beschreibbar: %v", err)
-		return sc.Unlock()
+	// Nachlege-Modus: Ist das letzte Dokument noch offen, kommen die
+	// Seiten dort hinten dran.
+	sheet, appended := 0, false
+	var docID string
+	if prev, ok := a.takeAppend(params.DPI); ok {
+		docID, appended = prev.ID, true
+		for _, p := range prev.Pages {
+			sheet = max(sheet, p.Sheet)
+		}
+		a.mu.Lock()
+		// Auf die Seiten des ersten Durchgangs wartet noch dessen
+		// Abschluss. Die neuen bekommen eine eigene Gruppe.
+		a.waits[docID] = &sync.WaitGroup{}
+		a.scanDoc = docID
+		a.mu.Unlock()
+		a.store.Update(docID, func(d *Doc) error { d.State, d.Error = StateScanning, ""; return nil })
+	} else {
+		nd, err := a.store.NewDoc(params.DPI, StateScanning)
+		if err != nil {
+			a.notify("error", "Spool-Ordner nicht beschreibbar: %v", err)
+			return sc.Unlock()
+		}
+		docID = nd.ID
+		a.mu.Lock()
+		a.scanDoc = docID
+		a.mu.Unlock()
 	}
+	a.closeAppend(0)
+	doc := struct{ ID string }{docID}
 
 	sctx, cancel := context.WithCancel(ctx)
 	a.mu.Lock()
@@ -459,7 +584,7 @@ func (a *App) runScan(ctx context.Context, sc *esci2.Scanner, info esci2.Info, c
 		}
 	}()
 
-	sheet, count := 0, 0
+	count := 0
 	var first time.Duration
 	outcome, scanErr := sc.Scan(sctx, params, info, caps, func(p esci2.Page) {
 		if count == 0 {
@@ -503,7 +628,16 @@ func (a *App) runScan(ctx context.Context, sc *esci2.Scanner, info esci2.Info, c
 	case outcome == esci2.Cancelled:
 		a.notify("info", "Scan gestoppt. Die Seiten bis dahin sind gesichert.")
 	}
-	go a.finalize(doc.ID)
+	a.store.Update(doc.ID, func(d *Doc) error { d.State = StateProcessing; return nil })
+	a.mu.Lock()
+	a.scanDoc = ""
+	a.mu.Unlock()
+	// Nach einem Stopp oder einem Verbindungsfehler ist das Dokument
+	// abgeschlossen. Nach einem Papierstau kann es weitergehen.
+	if scanErr == nil && outcome != esci2.Cancelled && (count > 0 || appended) {
+		a.openAppend(doc.ID)
+	}
+	go a.finalize(doc.ID, a.wait(doc.ID))
 	if scanErr != nil {
 		return scanErr
 	}
@@ -596,13 +730,20 @@ func (a *App) process(docID, pageID string) {
 
 // finalize läuft nach dem Scan: warten, bis alle Seiten verarbeitet
 // sind, an Trennblättern teilen, PDFs schreiben.
-func (a *App) finalize(docID string) {
-	a.store.Update(docID, func(d *Doc) error { d.State = StateProcessing; return nil })
-	a.wait(docID).Wait()
+func (a *App) finalize(docID string, pages *sync.WaitGroup) {
+	pages.Wait()
+	if a.scanning(docID) {
+		// Ein weiterer Durchgang hängt gerade Seiten an. Er schließt
+		// das Dokument selbst ab.
+		return
+	}
 
 	ids := []string{docID}
 	if a.Config().Pages.SeparatorSheet {
 		ids = a.splitAtSeparators(docID)
+	}
+	if last := ids[len(ids)-1]; last != docID {
+		a.moveAppend(docID, last)
 	}
 	for _, id := range ids {
 		a.writeDoc(id)
@@ -743,7 +884,11 @@ func (a *App) writeDoc(docID string) {
 		return
 	}
 	a.store.Update(docID, func(d *Doc) error {
-		d.State, d.Name, d.Path, d.Bytes, d.Error = StateSaved, name, path, int64(buf.Len()), ""
+		d.Name, d.Path, d.Bytes, d.Error = name, path, int64(buf.Len()), ""
+		// Läuft schon der nächste Durchgang, bleibt der Zustand stehen.
+		if d.State != StateScanning {
+			d.State = StateSaved
+		}
 		return nil
 	})
 	a.log.Printf("PDF geschrieben: %s (%d Seiten, %d kB)", path, len(pages), buf.Len()/1024)

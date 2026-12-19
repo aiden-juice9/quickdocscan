@@ -321,3 +321,98 @@ func TestNextName(t *testing.T) {
 		t.Errorf("Muster ohne Zähler: %s", got)
 	}
 }
+
+// Nachlege-Modus: Der zweite Scan innerhalb der Frist hängt seine Seiten
+// an das erste Dokument an. Nach dem Abschließen beginnt ein neues.
+func TestAppendMode(t *testing.T) {
+	e := start(t, false)
+	cfg := e.a.Config()
+	cfg.Pages.AppendSeconds = 60
+	cfg.Pages.SeparatorSheet = false
+	if err := e.a.SetConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	stack := sim.DemoStack(150)
+
+	e.dev.Load(stack[0])
+	e.dev.Press("start")
+	docs := e.settled(1)
+	if kept(docs[0]) != 1 || docs[0].State != StateSaved {
+		t.Fatalf("erster Durchgang: %d Seiten im PDF, Zustand %s", kept(docs[0]), docs[0].State)
+	}
+	first := docs[0]
+	if dev := e.a.Device(); dev.AppendDoc != first.ID || dev.AppendUntil.IsZero() {
+		t.Fatalf("Dokument nicht offen: %+v", dev)
+	}
+
+	// Zweiter Durchgang: gleiche Datei, zwei Seiten, Blatt 2.
+	e.dev.Load(stack[1])
+	e.dev.Press("start")
+	e.until("zweiter Durchgang fertig", func() bool {
+		d, _ := e.a.Store().Get(first.ID)
+		return e.a.Device().State == "idle" && d.State == StateSaved && kept(d) == 2
+	})
+	docs = e.settled(1)
+	if len(docs) != 1 {
+		t.Fatalf("%d Dokumente statt 1", len(docs))
+	}
+	d := docs[0]
+	if d.Path != first.Path || d.Name != first.Name {
+		t.Errorf("Datei hat gewechselt: %q -> %q", first.Path, d.Path)
+	}
+	if last := d.Pages[len(d.Pages)-1]; last.Sheet != 2 {
+		t.Errorf("letzte Seite gehört zu Blatt %d statt 2", last.Sheet)
+	}
+	if _, pages := pdfText(t, d.Path); pages != 2 {
+		t.Errorf("PDF hat %d Seiten statt 2", pages)
+	}
+	if files, _ := filepath.Glob(filepath.Join(e.target, "*.pdf")); len(files) != 1 {
+		t.Errorf("%d PDFs im Zielordner statt 1", len(files))
+	}
+
+	// Die rote Taste außerhalb eines Scans schließt ab.
+	e.dev.Press("stop")
+	e.until("abgeschlossen", func() bool { return e.a.Device().AppendDoc == "" })
+	e.dev.Load(stack[3])
+	e.dev.Press("start")
+	if docs = e.settled(2); len(docs) != 2 {
+		t.Fatalf("%d Dokumente statt 2 nach dem Abschließen", len(docs))
+	}
+}
+
+// Die Frist läuft von selbst ab.
+func TestAppendWindowExpires(t *testing.T) {
+	e := start(t, false)
+	cfg := e.a.Config()
+	cfg.Pages.AppendSeconds = 1
+	if err := e.a.SetConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	stack := sim.DemoStack(150)
+	e.dev.Load(stack[0])
+	e.dev.Press("start")
+	e.settled(1)
+	e.until("Frist abgelaufen", func() bool { return e.a.Device().AppendDoc == "" })
+	e.dev.Load(stack[1])
+	e.dev.Press("start")
+	if docs := e.settled(2); len(docs) != 2 {
+		t.Fatalf("%d Dokumente statt 2 nach Ablauf der Frist", len(docs))
+	}
+}
+
+// Ohne Nachlege-Modus bleibt alles wie bisher: jeder Scan ein Dokument.
+func TestNoAppendByDefault(t *testing.T) {
+	e := start(t, false)
+	stack := sim.DemoStack(150)
+	e.dev.Load(stack[0])
+	e.dev.Press("start")
+	e.settled(1)
+	if id := e.a.Device().AppendDoc; id != "" {
+		t.Errorf("Dokument %s offen, obwohl der Modus aus ist", id)
+	}
+	e.dev.Load(stack[1])
+	e.dev.Press("start")
+	if docs := e.settled(2); len(docs) != 2 {
+		t.Fatalf("%d Dokumente statt 2", len(docs))
+	}
+}

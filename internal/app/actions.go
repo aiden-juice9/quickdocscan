@@ -189,6 +189,10 @@ func (a *App) Delete(docID string) error {
 	if err := busy(&d); err != nil {
 		return err
 	}
+	// Ein gelöschtes Dokument nimmt keine weiteren Seiten an.
+	if a.Device().AppendDoc == docID {
+		a.FinishAppend()
+	}
 	if d.Path != "" {
 		if err := os.Remove(d.Path); err != nil && !os.IsNotExist(err) {
 			return err

@@ -43,6 +43,10 @@ type PagesConfig struct {
 	DropBlank       bool    `toml:"drop_blank" json:"dropBlank"`
 	BlankInkPercent float64 `toml:"blank_ink_percent" json:"blankInkPercent"`
 	SeparatorSheet  bool    `toml:"separator_sheet" json:"separatorSheet"`
+	// AppendSeconds ist der Nachlege-Modus: So lange bleibt ein Dokument
+	// nach dem Scan offen, und der nächste Scan hängt daran an. 0 ist
+	// aus, -1 heißt: offen, bis der Nutzer abschließt.
+	AppendSeconds int `toml:"append_seconds" json:"appendSeconds"`
 }
 
 type OCRConfig struct {
@@ -146,6 +150,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("Einstellungen: color muss color oder gray sein, nicht %q", c.Scan.Color)
 	case c.Scan.BackRotate%90 != 0:
 		return fmt.Errorf("Einstellungen: back_rotate muss 0, 90, 180 oder 270 sein")
+	case c.Pages.AppendSeconds < -1 || c.Pages.AppendSeconds > 3600:
+		return fmt.Errorf("Einstellungen: append_seconds muss zwischen -1 und 3600 liegen")
 	}
 	return CheckTargetDir(c.TargetDir)
 }

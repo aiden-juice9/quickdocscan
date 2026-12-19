@@ -104,6 +104,7 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 
 	post("/api/scan/start", func(r *http.Request, _ map[string]any) error { return a.RequestScan() })
 	post("/api/scan/stop", func(r *http.Request, _ map[string]any) error { a.StopScan(); return nil })
+	post("/api/append/finish", func(r *http.Request, _ map[string]any) error { a.FinishAppend(); return nil })
 
 	post("/api/docs/{doc}/pages/{page}/remove", func(r *http.Request, b map[string]any) error {
 		removed, _ := b["removed"].(bool)
@@ -159,6 +160,7 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 			Pages *struct {
 				DropBlank      *bool `json:"dropBlank"`
 				SeparatorSheet *bool `json:"separatorSheet"`
+				AppendSeconds  *int  `json:"appendSeconds"`
 			} `json:"pages"`
 		}
 		if err := json.Unmarshal(raw, &in); err != nil {
@@ -187,6 +189,9 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 			}
 			if in.Pages.SeparatorSheet != nil {
 				cfg.Pages.SeparatorSheet = *in.Pages.SeparatorSheet
+			}
+			if in.Pages.AppendSeconds != nil {
+				cfg.Pages.AppendSeconds = *in.Pages.AppendSeconds
 			}
 		}
 		return a.SetConfig(cfg)
