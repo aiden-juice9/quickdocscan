@@ -155,6 +155,8 @@ function renderDoc(doc, node) {
       if (!(await post(`/api/docs/${doc.id}/rename`, { name: name.value }))) name.value = name.dataset.saved;
     });
     const meta = el("span", "doc-meta");
+    const again = el("button", "btn small", "Erneut speichern");
+    again.onclick = () => post(`/api/docs/${doc.id}/save`);
     const open = el("button", "btn small", "Öffnen");
     open.onclick = () => post(`/api/docs/${doc.id}/open`, {});
     const reveal = el("button", "btn small ghost", "Im Ordner zeigen");
@@ -166,11 +168,12 @@ function renderDoc(doc, node) {
       del.textContent = "Wirklich löschen?";
       setTimeout(() => { del.dataset.armed = ""; del.textContent = "Löschen"; }, 3000);
     };
-    head.append(name, meta, el("span", "spacer"), open, reveal, del);
+    head.append(name, meta, el("span", "spacer"), again, open, reveal, del);
     node.append(head, el("div", "pages"));
   }
   node.className = "doc " + doc.state;
-  const [name, meta, , open, reveal, del] = node.querySelector(".doc-head").children;
+  const [name, meta, , again, open, reveal, del] = node.querySelector(".doc-head").children;
+  again.hidden = doc.state !== "error";
   const shown = doc.name || "Neues Dokument";
   if (document.activeElement !== name) name.value = shown;
   name.dataset.saved = shown;

@@ -1,7 +1,9 @@
 package app
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -118,6 +120,9 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 		name, _ := b["name"].(string)
 		return a.Rename(safe(r.PathValue("doc")), name)
 	})
+	post("/api/docs/{doc}/save", func(r *http.Request, _ map[string]any) error {
+		return a.SaveAgain(safe(r.PathValue("doc")))
+	})
 	post("/api/docs/{doc}/delete", func(r *http.Request, _ map[string]any) error {
 		return a.Delete(safe(r.PathValue("doc")))
 	})
@@ -233,10 +238,17 @@ func guard(next http.Handler, token string) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 
-		// Lebenszeichen ohne Inhalt, damit das Programm prüfen kann, ob
-		// der Dienst läuft.
+		// Lebenszeichen mit Echtheitsnachweis. Das Fenster schickt eine
+		// Zufallszahl, der Dienst antwortet mit deren HMAC unter dem
+		// Token. So gibt das Fenster das Token nie an ein fremdes
+		// Programm, das sich auf den Port gesetzt hat.
 		if r.Method == http.MethodGet && r.URL.Path == "/api/ping" {
-			w.Write([]byte("quickdocscan"))
+			nonce := r.URL.Query().Get("n")
+			if len(nonce) != 32 {
+				http.Error(w, "Zufallszahl fehlt", http.StatusBadRequest)
+				return
+			}
+			w.Write([]byte(PingProof(token, nonce)))
 			return
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/" && ok(r.URL.Query().Get("t")) {
@@ -264,6 +276,13 @@ func guard(next http.Handler, token string) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// PingProof ist die Antwort des Dienstes auf ein Lebenszeichen.
+func PingProof(token, nonce string) string {
+	m := hmac.New(sha256.New, []byte(token))
+	m.Write([]byte("quickdocscan-ping:" + nonce))
+	return hex.EncodeToString(m.Sum(nil))
 }
 
 // LoadToken liest das Zugriffstoken oder legt beim ersten Start eins an.

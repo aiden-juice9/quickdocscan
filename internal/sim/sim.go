@@ -19,11 +19,10 @@ type Sheet struct {
 	Front, Back []byte // JPEG
 }
 
-// Tastenpakete des Simulators. Die Werte des echten Geräts können
-// abweichen und stehen in der Konfiguration.
+// Tastenpakete, wie sie der echte DS-410 schickt (gemessen am 19.12.2026).
 var (
-	StartPacket = []byte{0x01, 0x01, 0, 0, 0, 0, 0, 0}
-	StopPacket  = []byte{0x02, 0x01, 0, 0, 0, 0, 0, 0}
+	StartPacket = []byte{0x01, 0x01, 0, 0, 0, 0, 0, 0} // grüne Taste
+	StopPacket  = []byte{0x02, 0x00, 0, 0, 0, 0, 0, 0} // rote Taste
 )
 
 type Device struct {

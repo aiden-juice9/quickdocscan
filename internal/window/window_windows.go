@@ -15,11 +15,11 @@ import (
 const title = "Quick Document Scan"
 
 var (
-	user32              = windows.NewLazySystemDLL("user32.dll")
-	procFindWindow      = user32.NewProc("FindWindowW")
-	procSetForeground   = user32.NewProc("SetForegroundWindow")
-	procShowWindow      = user32.NewProc("ShowWindow")
-	procIsIconic        = user32.NewProc("IsIconic")
+	user32            = windows.NewLazySystemDLL("user32.dll")
+	procFindWindow    = user32.NewProc("FindWindowW")
+	procSetForeground = user32.NewProc("SetForegroundWindow")
+	procShowWindow    = user32.NewProc("ShowWindow")
+	procIsIconic      = user32.NewProc("IsIconic")
 )
 
 // ErrNoRuntime heißt: Die WebView2-Laufzeit fehlt.

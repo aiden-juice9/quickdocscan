@@ -9,6 +9,9 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -182,15 +185,24 @@ func rotate(path string) {
 	}
 }
 
-func alive(addr string) bool {
+// check fragt den Port ab. answered heißt: Dort lauscht etwas. genuine
+// heißt: Es ist der eigene Dienst, denn nur er kennt das Token und kann
+// die Zufallszahl damit unterschreiben.
+func check(addr, token string) (answered, genuine bool) {
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return false, false
+	}
+	nonce := hex.EncodeToString(raw)
 	c := http.Client{Timeout: 400 * time.Millisecond}
-	res, err := c.Get("http://" + addr + "/api/ping")
+	res, err := c.Get("http://" + addr + "/api/ping?n=" + nonce)
 	if err != nil {
-		return false
+		return false, false
 	}
 	defer res.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(res.Body, 64))
-	return res.StatusCode == http.StatusOK && string(body) == "quickdocscan"
+	body, _ := io.ReadAll(io.LimitReader(res.Body, 128))
+	want := app.PingProof(token, nonce)
+	return true, res.StatusCode == http.StatusOK && hmac.Equal(body, []byte(want))
 }
 
 func runUI(o options) error {
@@ -202,24 +214,34 @@ func runUI(o options) error {
 	if err != nil {
 		return err
 	}
-	if !alive(cfg.Listen) {
-		if err := spawn(append([]string{"run"}, o.passthrough()...)...); err != nil {
-			return fmt.Errorf("Dienst startet nicht: %w", err)
-		}
-		deadline := time.Now().Add(8 * time.Second)
-		for !alive(cfg.Listen) {
-			if time.Now().After(deadline) {
-				return fmt.Errorf("Dienst antwortet nicht auf %s, siehe %s", cfg.Listen, dirs.LogFile())
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-	}
-	// Der Dienst legt das Token beim Start an. Das Fenster übergibt es
-	// einmal und bekommt dafür ein Cookie.
 	token, err := app.LoadToken(dirs)
 	if err != nil {
 		return fmt.Errorf("Zugriffstoken: %w", err)
 	}
+	foreign := fmt.Errorf("auf %s antwortet ein fremdes Programm, nicht der eigene Dienst. "+
+		"Anderen Port in %s eintragen (listen) oder das Programm beenden", cfg.Listen, dirs.ConfigFile())
+	answered, genuine := check(cfg.Listen, token)
+	if answered && !genuine {
+		return foreign
+	}
+	if !answered {
+		if err := spawn(append([]string{"run"}, o.passthrough()...)...); err != nil {
+			return fmt.Errorf("Dienst startet nicht: %w", err)
+		}
+		deadline := time.Now().Add(8 * time.Second)
+		for !genuine {
+			if time.Now().After(deadline) {
+				if answered {
+					return foreign
+				}
+				return fmt.Errorf("Dienst antwortet nicht auf %s, siehe %s", cfg.Listen, dirs.LogFile())
+			}
+			time.Sleep(100 * time.Millisecond)
+			answered, genuine = check(cfg.Listen, token)
+		}
+	}
+	// Erst nach bestandener Prüfung geht das Token an den Port. Das
+	// Fenster übergibt es einmal und bekommt dafür ein Cookie.
 	url := "http://" + cfg.Listen + "/?t=" + token
 	err = window.Open(url, filepath.Join(dirs.Data, "webview"))
 	if err != nil {

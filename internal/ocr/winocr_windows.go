@@ -135,8 +135,8 @@ func (w *winOCR) Recognize(path string, rotate int) ([]pdf.Word, error) {
 		return nil, fmt.Errorf("ocr: Hilfsprozess antwortet nicht: %w", err)
 	}
 	var resp struct {
-		ID    int               `json:"id"`
-		Error string            `json:"error"`
+		ID    int                 `json:"id"`
+		Error string              `json:"error"`
 		Words [][]json.RawMessage `json:"words"`
 	}
 	if err := json.Unmarshal(line, &resp); err != nil {

@@ -133,6 +133,20 @@ func (a *App) Split(docID, pageID string) error {
 	return nil
 }
 
+// SaveAgain schreibt das PDF erneut, etwa nachdem es beim ersten Versuch
+// in einem anderen Programm geöffnet war.
+func (a *App) SaveAgain(docID string) error {
+	d, ok := a.store.Get(docID)
+	if !ok {
+		return fmt.Errorf("Dokument %s gibt es nicht", docID)
+	}
+	if err := busy(&d); err != nil {
+		return err
+	}
+	a.scheduleWrite(docID)
+	return nil
+}
+
 // Rename benennt das PDF um.
 func (a *App) Rename(docID, name string) error {
 	name = CleanName(name)

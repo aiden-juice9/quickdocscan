@@ -37,8 +37,17 @@ func TestGuard(t *testing.T) {
 	if c := do("GET", "/?t=falsch", nil).Code; c != http.StatusUnauthorized {
 		t.Errorf("falsches Token: %d", c)
 	}
-	if w := do("GET", "/api/ping", nil); w.Code != http.StatusOK || w.Body.String() != "quickdocscan" {
-		t.Errorf("Lebenszeichen: %d %q", w.Code, w.Body.String())
+	// Das Lebenszeichen beweist die Echtheit, verrät aber das Token nicht.
+	const nonce = "00112233445566778899aabbccddeeff"
+	w0 := do("GET", "/api/ping?n="+nonce, nil)
+	if w0.Code != http.StatusOK || w0.Body.String() != PingProof(token, nonce) {
+		t.Errorf("Lebenszeichen: %d %q", w0.Code, w0.Body.String())
+	}
+	if strings.Contains(w0.Body.String(), token) || PingProof("anderes-token", nonce) == w0.Body.String() {
+		t.Errorf("Lebenszeichen taugt nicht als Nachweis")
+	}
+	if c := do("GET", "/api/ping", nil).Code; c != http.StatusBadRequest {
+		t.Errorf("Lebenszeichen ohne Zufallszahl: %d", c)
 	}
 
 	w := do("GET", "/?t="+token, nil)

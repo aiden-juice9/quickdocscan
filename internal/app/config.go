@@ -48,8 +48,9 @@ type OCRConfig struct {
 type DeviceConfig struct {
 	VendorID  uint16 `toml:"vendor_id" json:"vendorID"`
 	ProductID uint16 `toml:"product_id" json:"productID"`
-	// Tastenpakete als Hex-Präfix. Leere Startliste: Jedes Paket, das
-	// kein Stopp-Paket ist, startet den Scan.
+	// Tastenpakete als Hex-Präfix. Am DS-410 gemessen: grüne Taste
+	// 0101…, rote Taste 0200…. Leere Startliste: Jedes Paket, das kein
+	// Stopp-Paket ist, startet den Scan.
 	StartPackets []string `toml:"start_packets" json:"startPackets"`
 	StopPackets  []string `toml:"stop_packets" json:"stopPackets"`
 }
@@ -72,7 +73,7 @@ func DefaultConfig() Config {
 		},
 		Pages:  PagesConfig{DropBlank: true, BlankInkPercent: 0.15, SeparatorSheet: true},
 		OCR:    OCRConfig{Enabled: true, Language: "de-DE"},
-		Device: DeviceConfig{VendorID: 0x04B8, ProductID: 0x0165, StartPackets: []string{}, StopPackets: []string{"0201"}},
+		Device: DeviceConfig{VendorID: 0x04B8, ProductID: 0x0165, StartPackets: []string{"0101"}, StopPackets: []string{"0200"}},
 	}
 }
 

@@ -289,6 +289,25 @@ func (a *App) serve(ctx context.Context, t esci2.Transport) error {
 	}
 	startReader()
 
+	// Das Gerät hebt Tastendrücke auf, solange niemand sie abholt. Was
+	// in der ersten halben Sekunde kommt, stammt aus der Zeit vor dem
+	// Start und löst keinen Scan aus.
+	// Der Simulator kennt keine alten Tastendrücke.
+	if a.sim == nil {
+		stale := time.After(500 * time.Millisecond)
+	drain:
+		for {
+			select {
+			case <-ctx.Done():
+				return nil
+			case pkt := <-events:
+				a.log.Printf("Altes Tastenpaket %s verworfen", hex.EncodeToString(pkt))
+			case <-stale:
+				break drain
+			}
+		}
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -706,9 +725,19 @@ func (a *App) writeDoc(docID string) {
 		fail(err)
 		return
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	// Hat ein anderes Programm das alte PDF gerade offen, scheitert das
+	// Ersetzen. Kurz warten hilft, wenn nur OneDrive oder ein Virenscanner
+	// hineinschaut. Ein PDF-Betrachter hält die Datei länger fest.
+	var renameErr error
+	for try := 0; try < 10; try++ {
+		if renameErr = os.Rename(tmp, path); renameErr == nil {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if renameErr != nil {
 		os.Remove(tmp)
-		fail(err)
+		fail(fmt.Errorf("%s ist in einem anderen Programm geöffnet. Dort schließen und „Erneut speichern“ wählen", filepath.Base(path)))
 		return
 	}
 	a.store.Update(docID, func(d *Doc) error {
