@@ -7,6 +7,7 @@
 [![Licence: GPL-2.0](https://img.shields.io/badge/licence-GPL--2.0-2459E6)](LICENSE)
 ![Platform: Windows 10 and 11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-2459E6)
 ![Written in Go](https://img.shields.io/badge/written%20in-Go-2459E6)
+[![Latest release](https://img.shields.io/github/v/release/aiden-juice9/quickdocscan?color=2459E6&label=release)](../../releases/latest)
 [![A Juice 9 project](https://img.shields.io/badge/a%20project%20by-Juice%209-FF2E88)](https://juice9.org)
 
 Free, open source **scanner software for Windows**, built for the **Epson DS-410** sheet-fed document scanner.
@@ -68,9 +69,7 @@ A simulated scanner is built in, so you can try everything without the hardware 
 
 ## Install
 
-The first release is on its way. Until it is on the [releases](../../releases) page, build the installer yourself with `bash build.sh release`.
-
-Run `QuickDocumentScan-Setup.exe`. It asks once and then:
+Download `QuickDocumentScan-Setup.exe` from the [latest release](../../releases/latest) and run it. It asks once and then:
 
 - copies the program to `%LOCALAPPDATA%\Programs\Quick Document Scan`
 - adds a Start menu entry, so Windows Search finds it
