@@ -227,7 +227,7 @@ func check(addr, token string) (answered, genuine bool) {
 
 // windowBackground ist die Farbe des Fensters, bevor die Seite gezeichnet
 // ist. Sie muss zur Kopfzeile in web/style.css passen.
-const windowBackground = 0xFFFDF8
+const windowBackground = 0x070B16
 
 func runUI(o options) error {
 	dirs, err := o.dirs()

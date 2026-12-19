@@ -437,7 +437,7 @@ func offlinePage(bg uint32) string {
 	return `<!doctype html><html lang="de"><meta charset="utf-8"><title>Quick Document Scan</title>
 <style>
 html,body{height:100%;margin:0}
-body{background:` + color + `;color:#1d1c1a;font:15px/1.5 "Segoe UI",system-ui,sans-serif;display:grid;place-items:center;user-select:none}
+body{background:` + color + `;color:#e8ecf6;font:15px/1.5 "Segoe UI",system-ui,sans-serif;display:grid;place-items:center;user-select:none}
 main{text-align:center;max-width:30em;padding:24px}
 h1{font-size:20px;margin:0 0 8px}
 p{margin:0 0 20px}
