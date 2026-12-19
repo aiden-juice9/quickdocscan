@@ -63,6 +63,9 @@ type App struct {
 
 	// ShowWindow öffnet das Fenster, wenn ein Scan beginnt.
 	ShowWindow func()
+	// Quit beendet den Dienst. Die Schnittstelle bietet das an, wenn es
+	// gesetzt ist.
+	Quit func()
 	// TracePackets schreibt jede Protokollnachricht ins Protokoll.
 	TracePackets bool
 

@@ -3,8 +3,11 @@
 //	quickdocscan            Fenster öffnen (startet den Dienst, falls nötig)
 //	quickdocscan run        Dienst im Hintergrund
 //	quickdocscan probe      Gerät abfragen und Tastenpakete anzeigen
-//	quickdocscan install    Autostart und Startmenü-Eintrag anlegen
-//	quickdocscan uninstall  beides wieder entfernen
+//	quickdocscan quit       laufenden Dienst beenden
+//	quickdocscan install    installieren: Startmenü, Autostart, „Installierte Apps“
+//	quickdocscan uninstall  wieder entfernen
+//
+// Heißt die Programmdatei …Setup.exe, installiert ein Doppelklick sie.
 package main
 
 import (
@@ -22,6 +25,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"quickdocscan/internal/app"
@@ -90,17 +94,23 @@ func main() {
 	case "run":
 		err = runDaemon(parse(cmd, args))
 	case "ui":
-		err = runUI(parse(cmd, args))
+		if isSetup() && len(args) == 0 {
+			err = setup()
+		} else {
+			err = runUI(parse(cmd, args))
+		}
+	case "quit":
+		err = quitService(parse(cmd, args))
 	case "probe":
 		err = probe(args)
 	case "install":
-		err = install()
+		err = install(args)
 	case "uninstall":
-		err = uninstall()
+		err = uninstall(args)
 	case "version":
 		fmt.Println("quickdocscan", version)
 	default:
-		err = fmt.Errorf("unbekannter Befehl %q (run, ui, probe, install, uninstall, version)", cmd)
+		err = fmt.Errorf("unbekannter Befehl %q (run, ui, quit, probe, install, uninstall, version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "quickdocscan:", err)
@@ -158,6 +168,9 @@ func runDaemon(o options) error {
 	}
 	defer a.Close()
 	a.TracePackets = o.trace
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	a.Quit = stop
 	if !o.noWindow {
 		a.ShowWindow = func() {
 			// Das vorgeladene Fenster einblenden kostet keinen
@@ -189,8 +202,6 @@ func runDaemon(o options) error {
 		}
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
 	if !o.noWindow && cfg.TrayIcon {
 		go func() {
 			err := tray.Run(ctx, tray.Options{
@@ -224,6 +235,43 @@ func runDaemon(o options) error {
 	defer cancel()
 	srv.Shutdown(shutdown)
 	logger.Printf("quickdocscan beendet")
+	return nil
+}
+
+// quitService beendet den laufenden Dienst über seine Schnittstelle.
+// Läuft keiner, ist das kein Fehler.
+func quitService(o options) error {
+	dirs, err := o.dirs()
+	if err != nil {
+		return err
+	}
+	cfg, err := app.LoadConfig(dirs.ConfigFile())
+	if err != nil {
+		return err
+	}
+	token, err := app.LoadToken(dirs)
+	if err != nil {
+		return err
+	}
+	// Das Token geht nur an den eigenen Dienst.
+	if _, genuine := check(cfg.Listen, token); !genuine {
+		return nil
+	}
+	req, err := http.NewRequest(http.MethodPost, "http://"+cfg.Listen+"/api/quit", strings.NewReader("{}"))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Quickdocscan", "1")
+	req.Header.Set("Content-Type", "application/json")
+	res, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("Dienst antwortet mit %s", res.Status)
+	}
 	return nil
 }
 

@@ -65,11 +65,8 @@ type DeviceConfig struct {
 }
 
 func DefaultConfig() Config {
-	target := `C:\Scans`
-	if _, err := os.Stat(target); err != nil {
-		home, _ := os.UserHomeDir()
-		target = filepath.Join(home, "Scan")
-	}
+	home, _ := os.UserHomeDir()
+	target := filepath.Join(home, "Documents", "Scans")
 	return Config{
 		TargetDir:        target,
 		NamePattern:      "img{DD}{MM}{YYYY}_{NNNN}",

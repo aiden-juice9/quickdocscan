@@ -53,26 +53,45 @@ A simulated scanner is built in, so you can try everything without the hardware 
 - An Epson DS-410, connected by USB, with the Epson driver installed
 - Go 1.27 or newer to build
 
+## Install
+
+Download `QuickDocumentScan-Setup.exe` from the [releases](../../releases) and run it. It asks once and then:
+
+- copies the program to `%LOCALAPPDATA%\Programs\Quick Document Scan`
+- adds a Start menu entry, so Windows Search finds it
+- starts the service with Windows
+- adds an entry to "Installed apps", from where it can be removed again
+
+The installation is per user and needs no administrator rights. Running a newer installer replaces the old version. Removing the program keeps your settings and your scanned documents.
+
+The file is not signed. Windows SmartScreen shows a warning on the first start. Choose "More info" and "Run anyway", or build the program yourself.
+
+`quickdocscan-portable.zip` contains the same program without installation.
+
 ## Build and run
 
 ```bash
-bash build.sh
+bash build.sh            # bin/quickdocscan.exe and bin/quickdocscanc.exe
+bash build.sh release    # also dist/QuickDocumentScan-Setup.exe and the portable archive
 ```
 
-This writes two programs to `bin/`: `quickdocscan.exe` (no console window) and `quickdocscanc.exe` (with console, for diagnostics).
+`quickdocscan.exe` has no console window. `quickdocscanc.exe` is the same program with a console, for diagnostics. The installer is the same program again: started under a name that contains "setup", it installs itself.
 
 ```text
 quickdocscan              open the window (starts the service if needed)
 quickdocscan run          run the service in the background
 quickdocscan run -sim     the same, with the simulated scanner
+quickdocscan quit         stop the running service
 quickdocscanc probe       query the device and show button packets
-quickdocscan install      start with Windows, add a Start menu entry
-quickdocscan uninstall    remove both again
+quickdocscan install      install for the current user
+quickdocscan uninstall    remove it again
 ```
+
+A release is built by GitHub Actions when a tag like `v1.0.0` is pushed.
 
 ### Freeing the scanner button
 
-As long as Epson's own software listens for the button, it will start as well. Epson Event Manager registers itself as the handler for the scanner's device events. To hand the button over, either uninstall Epson Event Manager and Document Capture Pro, or switch off the event capability of the device in the registry. `quickdocscan install` does not do this for you yet.
+As long as Epson's own software listens for the button, it will start as well. Epson Event Manager registers itself as the handler for the scanner's device events. To hand the button over, either uninstall Epson Event Manager and Document Capture Pro, or switch off the event capability of the device in the registry. The installer does not do this for you yet.
 
 ## Settings
 
@@ -96,6 +115,7 @@ jpeg_quality = 90
 [pages]
 drop_blank = true
 separator_sheet = false
+append_seconds = 0   # keep a document open for more pages: seconds, or -1 until finished
 ```
 
 The log and the page spool are in `%LOCALAPPDATA%\quickdocscan`.

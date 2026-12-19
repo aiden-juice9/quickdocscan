@@ -50,7 +50,11 @@ func spawn(args ...string) error {
 	return cmd.Process.Release()
 }
 
-func install() error   { return errLinux }
-func uninstall() error { return errLinux }
+func install(args []string) error   { return errLinux }
+func uninstall(args []string) error { return errLinux }
+
+// Eine Installationsdatei gibt es nur für Windows.
+func isSetup() bool { return false }
+func setup() error  { return errLinux }
 
 func probe(args []string) error { return errLinux }

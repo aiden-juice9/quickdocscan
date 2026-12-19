@@ -105,6 +105,14 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 	post("/api/scan/start", func(r *http.Request, _ map[string]any) error { return a.RequestScan() })
 	post("/api/scan/stop", func(r *http.Request, _ map[string]any) error { a.StopScan(); return nil })
 	post("/api/append/finish", func(r *http.Request, _ map[string]any) error { a.FinishAppend(); return nil })
+	post("/api/quit", func(r *http.Request, _ map[string]any) error {
+		if a.Quit == nil {
+			return fmt.Errorf("Beenden ist hier nicht möglich")
+		}
+		// Erst antworten, dann beenden.
+		time.AfterFunc(100*time.Millisecond, a.Quit)
+		return nil
+	})
 
 	post("/api/docs/{doc}/pages/{page}/remove", func(r *http.Request, b map[string]any) error {
 		removed, _ := b["removed"].(bool)

@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 
 	"quickdocscan/internal/app"
 	"quickdocscan/internal/esci2"
@@ -78,49 +77,6 @@ func spawn(args ...string) error {
 		return err
 	}
 	return cmd.Process.Release()
-}
-
-const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
-
-func shortcutPath() string {
-	return filepath.Join(os.Getenv("APPDATA"), `Microsoft\Windows\Start Menu\Programs\Quick Document Scan.lnk`)
-}
-
-func install() error {
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	k, _, err := registry.CreateKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
-	if err != nil {
-		return err
-	}
-	defer k.Close()
-	if err := k.SetStringValue("Quick Document Scan", `"`+exe+`" run`); err != nil {
-		return err
-	}
-	// Die Verknüpfung legt die Windows-Shell an.
-	ps := fmt.Sprintf(`$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%s');$s.TargetPath='%s';$s.Description='Scannen mit einem Tastendruck';$s.Save()`,
-		strings.ReplaceAll(shortcutPath(), "'", "''"), strings.ReplaceAll(exe, "'", "''"))
-	if out, err := exec.Command("powershell.exe", "-NoProfile", "-Command", ps).CombinedOutput(); err != nil {
-		return fmt.Errorf("Startmenü-Eintrag: %v: %s", err, out)
-	}
-	fmt.Println("Autostart eingerichtet:", exe, "run")
-	fmt.Println("Startmenü-Eintrag:", shortcutPath())
-	return nil
-}
-
-func uninstall() error {
-	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
-	if err == nil {
-		k.DeleteValue("Quick Document Scan")
-		k.Close()
-	}
-	if err := os.Remove(shortcutPath()); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	fmt.Println("Autostart und Startmenü-Eintrag entfernt.")
-	return nil
 }
 
 // probe fragt das Gerät ab und zeigt, was es beim Tastendruck meldet.
