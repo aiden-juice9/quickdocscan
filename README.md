@@ -31,6 +31,7 @@ Measured on the real device (one double-sided A4 sheet, 300 dpi, colour): both p
 - **Searchable PDFs.** Text recognition uses the OCR engine that is built into Windows. Nothing leaves your machine.
 - **Blank pages are dropped.** Empty back sides are detected and sorted out. You can bring any of them back with one click.
 - **Document separation that works.** Split a stack at any page in the preview, or let a separator sheet do it.
+- **Forgot a page?** In append mode a document stays open after the scan. Press the green button again and the new pages go into the same PDF. The red button finishes it.
 - **Live preview.** Pages appear while the stack is still running. Rotate, remove, split and rename before or after saving.
 - **Its own window.** A frameless WebView2 window, plus an icon in the notification area. No browser tab.
 - **A real folder picker** for the target folder, which can be a synced cloud folder.
@@ -127,7 +128,7 @@ The interface comes in English and German. With the setting "Automatic" it follo
 
 Each language is one JSON file in [`web/lang`](web/lang). To add yours, copy `en.json`, translate the values and open a pull request. No code changes are needed, and a test checks the file. The details are in [docs/TRANSLATING.md](docs/TRANSLATING.md).
 
-The log and the command line output are not translated.
+The log and the command line output are in English.
 
 ## Status
 
