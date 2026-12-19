@@ -226,7 +226,7 @@ func Show(instance string) bool {
 	if h == 0 {
 		return false
 	}
-	msgID, _, _ := procRegisterMessage.Call(uintptr(unsafe.Pointer(utf16("quickdocscan-zeigen"))))
+	msgID, _, _ := procRegisterMessage.Call(uintptr(unsafe.Pointer(utf16("quickdocscan-show"))))
 	// The window brings itself to the foreground. Windows permits that
 	// only if the caller allows it.
 	procAllowForeground.Call(^uintptr(0))
@@ -240,7 +240,7 @@ func Quit(instance string) {
 	if h == 0 {
 		return
 	}
-	msgID, _, _ := procRegisterMessage.Call(uintptr(unsafe.Pointer(utf16("quickdocscan-beenden"))))
+	msgID, _, _ := procRegisterMessage.Call(uintptr(unsafe.Pointer(utf16("quickdocscan-quit"))))
 	procPostMessage.Call(h, msgID, 0, 0)
 }
 
@@ -249,9 +249,9 @@ func Quit(instance string) {
 // returns at once.
 func Open(url, dataDir string, o Options) error {
 	class := className(o.Instance)
-	msgID, _, _ := procRegisterMessage.Call(uintptr(unsafe.Pointer(utf16("quickdocscan-zeigen"))))
+	msgID, _, _ := procRegisterMessage.Call(uintptr(unsafe.Pointer(utf16("quickdocscan-show"))))
 	msgShow = uint32(msgID)
-	msgID, _, _ = procRegisterMessage.Call(uintptr(unsafe.Pointer(utf16("quickdocscan-beenden"))))
+	msgID, _, _ = procRegisterMessage.Call(uintptr(unsafe.Pointer(utf16("quickdocscan-quit"))))
 	msgQuit = uint32(msgID)
 
 	mutex, err := windows.CreateMutex(nil, false, utf16("Local\\"+class))
