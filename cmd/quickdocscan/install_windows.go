@@ -103,7 +103,7 @@ func setup() error {
 // starts the installed program.
 func install(args []string) error {
 	fs := flag.NewFlagSet("install", flag.ExitOnError)
-	noStart := fs.Bool("no-start", false, "nach der Installation nichts starten")
+	noStart := fs.Bool("no-start", false, "do not start the program after installing")
 	fs.Parse(args)
 
 	src, err := os.Executable()
@@ -174,7 +174,7 @@ func install(args []string) error {
 // documents stay.
 func uninstall(args []string) error {
 	fs := flag.NewFlagSet("uninstall", flag.ExitOnError)
-	quiet := fs.Bool("quiet", false, "ohne Rückfrage und ohne Meldung")
+	quiet := fs.Bool("quiet", false, "no confirmation and no message")
 	fs.Parse(args)
 
 	keep := say(

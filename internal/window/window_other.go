@@ -33,5 +33,5 @@ func Quit(instance string) {}
 
 // Open exists only on Windows. On Linux the interface runs in the browser.
 func Open(url, dataDir string, o Options) error {
-	return errors.New("kein eigenes Fenster auf diesem System: " + url + " im Browser öffnen")
+	return errors.New("no window of its own on this system: open " + url + " in the browser")
 }

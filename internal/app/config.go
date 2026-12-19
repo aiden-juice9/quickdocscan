@@ -127,7 +127,7 @@ func LoadConfig(path string) (Config, error) {
 		return cfg, err
 	}
 	if err := toml.Unmarshal(b, &cfg); err != nil {
-		return cfg, fmt.Errorf("Einstellungen %s: %w", path, err)
+		return cfg, fmt.Errorf("settings %s: %w", path, err)
 	}
 	return cfg, cfg.Validate()
 }

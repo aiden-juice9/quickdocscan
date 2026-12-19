@@ -54,7 +54,7 @@ func openPath(path string, reveal bool) error {
 // openURL opens the own interface in the default browser.
 func openURL(url string) error {
 	if !strings.HasPrefix(url, "http://127.0.0.1:") {
-		return fmt.Errorf("fremde Adresse %s", url)
+		return fmt.Errorf("foreign address %s", url)
 	}
 	verb, _ := windows.UTF16PtrFromString("open")
 	file, _ := windows.UTF16PtrFromString(url)
@@ -82,40 +82,40 @@ func spawn(args ...string) error {
 // probe queries the device and shows what it reports on a button press.
 func probe(args []string) error {
 	fs := flag.NewFlagSet("probe", flag.ExitOnError)
-	seconds := fs.Int("seconds", 30, "so lange auf Tastenpakete warten")
-	vendor := fs.Uint("vendor", 0x04B8, "USB-Herstellernummer")
-	product := fs.Uint("product", 0, "USB-Produktnummer, 0 nimmt jedes Gerät des Herstellers")
+	seconds := fs.Int("seconds", 30, "time to wait for button packets")
+	vendor := fs.Uint("vendor", 0x04B8, "USB vendor id")
+	product := fs.Uint("product", 0, "USB product id, 0 takes any device of the vendor")
 	fs.Parse(args)
 
 	ids := usbscan.List()
-	fmt.Printf("Geräte an usbscan.sys: %d\n", len(ids))
+	fmt.Printf("Devices on usbscan.sys: %d\n", len(ids))
 	for _, id := range ids {
 		fmt.Printf("  %s  %04X:%04X\n", id.Path, id.VendorID, id.ProductID)
 	}
 	dev, err := usbscan.Open(uint16(*vendor), uint16(*product))
 	if errors.Is(err, usbscan.ErrNotFound) {
-		return errors.New("kein passender Scanner gefunden. Ist er angeschlossen und eingeschaltet?")
+		return errors.New("no matching scanner found. Is it connected and switched on?")
 	}
 	if err != nil {
 		return err
 	}
 	defer dev.Close()
-	fmt.Printf("\nGeöffnet: %s  %04X:%04X\n", dev.ID.Path, dev.ID.VendorID, dev.ID.ProductID)
+	fmt.Printf("\nOpened: %s  %04X:%04X\n", dev.ID.Path, dev.ID.VendorID, dev.ID.ProductID)
 	for _, p := range dev.Pipes {
-		fmt.Printf("  Endpunkt 0x%02X  %-10s  max. %d Byte\n", p.Address, p.Type, p.MaxPacket)
+		fmt.Printf("  endpoint 0x%02X  %-10s  max. %d bytes\n", p.Address, p.Type, p.MaxPacket)
 	}
 
 	sc := esci2.New(dev)
 	sc.IOTimeout = 10 * time.Second
 	began := time.Now()
 	if err := sc.Lock(); err != nil {
-		return fmt.Errorf("ESC/I-2-Modus: %w", err)
+		return fmt.Errorf("ESC/I-2 mode: %w", err)
 	}
-	fmt.Printf("\nESC/I-2-Modus nach %d ms\n", time.Since(began).Milliseconds())
+	fmt.Printf("\nESC/I-2 mode after %d ms\n", time.Since(began).Milliseconds())
 	show := func(name string, tokens []esci2.Token, err error) {
 		fmt.Printf("\n%s", name)
 		if err != nil {
-			fmt.Printf("  FEHLER: %v", err)
+			fmt.Printf("  ERROR: %v", err)
 		}
 		fmt.Println()
 		for _, t := range tokens {
@@ -136,18 +136,18 @@ func probe(args []string) error {
 		p := cfg.Scan.Params()
 		p.Duplex = duplex
 		err := sc.SetParams(p, info, caps)
-		side := map[bool]string{true: "beidseitig", false: "einseitig"}[duplex]
+		side := map[bool]string{true: "duplex", false: "simplex"}[duplex]
 		if err != nil {
-			fmt.Printf("\nPARA %d dpi %s: FEHLER %v\n", p.DPI, side, err)
+			fmt.Printf("\nPARA %d dpi %s: ERROR %v\n", p.DPI, side, err)
 		} else {
-			fmt.Printf("\nPARA %d dpi %s: angenommen\n", p.DPI, side)
+			fmt.Printf("\nPARA %d dpi %s: accepted\n", p.DPI, side)
 		}
 	}
 	if err := sc.Unlock(); err != nil {
-		fmt.Println("FIN FEHLER:", err)
+		fmt.Println("FIN ERROR:", err)
 	}
 
-	fmt.Printf("\nJetzt %d Sekunden lang die Tasten am Scanner drücken (erst grün, dann rot):\n", *seconds)
+	fmt.Printf("\nPress the buttons on the scanner for the next %d seconds (first green, then red):\n", *seconds)
 	buf := make([]byte, 64)
 	end := time.Now().Add(time.Duration(*seconds) * time.Second)
 	for time.Now().Before(end) {
@@ -156,11 +156,11 @@ func probe(args []string) error {
 			continue
 		}
 		if err != nil {
-			fmt.Println("  FEHLER beim Warten auf Tastenpakete:", err)
+			fmt.Println("  ERROR while waiting for button packets:", err)
 			time.Sleep(time.Second)
 			continue
 		}
-		fmt.Printf("  %s  %d Byte  %s\n", time.Now().Format("15:04:05.000"), n, hex.EncodeToString(buf[:n]))
+		fmt.Printf("  %s  %d bytes  %s\n", time.Now().Format("15:04:05.000"), n, hex.EncodeToString(buf[:n]))
 	}
 	return nil
 }

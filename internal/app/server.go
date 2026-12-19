@@ -61,7 +61,7 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
 		fl, ok := w.(http.Flusher)
 		if !ok {
-			http.Error(w, "kein Streaming", http.StatusInternalServerError)
+			http.Error(w, "streaming not supported", http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -107,7 +107,7 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 			body := map[string]any{}
 			if r.ContentLength != 0 {
 				if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
-					http.Error(w, "Anfrage nicht lesbar", http.StatusBadRequest)
+					http.Error(w, "request not readable", http.StatusBadRequest)
 					return
 				}
 			}
@@ -126,7 +126,7 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 	post("/api/append/finish", func(r *http.Request, _ map[string]any) error { a.FinishAppend(); return nil })
 	post("/api/quit", func(r *http.Request, _ map[string]any) error {
 		if a.Quit == nil {
-			return fmt.Errorf("Beenden ist hier nicht möglich")
+			return fmt.Errorf("quitting is not possible here")
 		}
 		// Answers first, then quits.
 		time.AfterFunc(100*time.Millisecond, a.Quit)
@@ -274,7 +274,7 @@ func (a *App) guard(next http.Handler, token string) http.Handler {
 			host = r.Host
 		}
 		if host != "127.0.0.1" && host != "localhost" {
-			http.Error(w, "fremder Host", http.StatusForbidden)
+			http.Error(w, "foreign host", http.StatusForbidden)
 			return
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -286,7 +286,7 @@ func (a *App) guard(next http.Handler, token string) http.Handler {
 		if r.Method == http.MethodGet && r.URL.Path == "/api/ping" {
 			nonce := r.URL.Query().Get("n")
 			if len(nonce) != 32 {
-				http.Error(w, "Zufallszahl fehlt", http.StatusBadRequest)
+				http.Error(w, "nonce missing", http.StatusBadRequest)
 				return
 			}
 			// The window process reads the effective language from this
@@ -316,7 +316,7 @@ func (a *App) guard(next http.Handler, token string) http.Handler {
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("X-Quickdocscan") != "1" {
-			http.Error(w, "Kopf X-Quickdocscan fehlt", http.StatusForbidden)
+			http.Error(w, "header X-Quickdocscan missing", http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)

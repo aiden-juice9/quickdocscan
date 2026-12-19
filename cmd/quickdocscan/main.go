@@ -51,11 +51,11 @@ type options struct {
 func parse(name string, args []string) options {
 	var o options
 	fs := flag.NewFlagSet(name, flag.ExitOnError)
-	fs.StringVar(&o.data, "data", "", "Ordner für Einstellungen und Spool (Standard: Benutzerprofil)")
-	fs.BoolVar(&o.sim, "sim", false, "nachgebauten Scanner statt des echten Geräts benutzen")
-	fs.BoolVar(&o.trace, "trace", false, "jede Protokollnachricht ins Protokoll schreiben")
-	fs.BoolVar(&o.noWindow, "no-window", false, "bei einem Scan kein Fenster öffnen")
-	fs.BoolVar(&o.hidden, "hidden", false, "Fenster laden, aber noch nicht zeigen")
+	fs.StringVar(&o.data, "data", "", "folder for settings and spool (default: user profile)")
+	fs.BoolVar(&o.sim, "sim", false, "use the simulated scanner instead of the real device")
+	fs.BoolVar(&o.trace, "trace", false, "write every protocol message to the log")
+	fs.BoolVar(&o.noWindow, "no-window", false, "do not open a window when a scan starts")
+	fs.BoolVar(&o.hidden, "hidden", false, "load the window without showing it")
 	fs.Parse(args)
 	return o
 }
@@ -112,7 +112,7 @@ func main() {
 	case "version":
 		fmt.Println("quickdocscan", version)
 	default:
-		err = fmt.Errorf("unbekannter Befehl %q (run, ui, quit, probe, install, uninstall, version)", cmd)
+		err = fmt.Errorf("unknown command %q (run, ui, quit, probe, install, uninstall, version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "quickdocscan:", err)
@@ -142,7 +142,7 @@ func runDaemon(o options) error {
 		ln, err = net.Listen("tcp", cfg.Listen)
 	}
 	if err != nil {
-		return fmt.Errorf("%s ist belegt, vermutlich läuft der Dienst schon: %w", cfg.Listen, err)
+		return fmt.Errorf("%s is in use, the service is probably running already: %w", cfg.Listen, err)
 	}
 
 	rotate(dirs.LogFile())
@@ -152,7 +152,7 @@ func runDaemon(o options) error {
 	}
 	defer logFile.Close()
 	logger := log.New(io.MultiWriter(logFile, os.Stderr), "", log.LstdFlags|log.Lmicroseconds)
-	logger.Printf("quickdocscan %s startet, Oberfläche auf http://%s, Zielordner %s", version, cfg.Listen, cfg.TargetDir)
+	logger.Printf("quickdocscan %s starting, interface on http://%s, target folder %s", version, cfg.Listen, cfg.TargetDir)
 
 	open := app.Opener(openDevice)
 	var simulator *sim.Device
@@ -161,7 +161,7 @@ func runDaemon(o options) error {
 		simulator.SheetDelay = 1200 * time.Millisecond
 		simulator.Blank = sim.BlankPage(cfg.Scan.DPI)
 		open = func(app.DeviceConfig) (esci2.Transport, error) { return simulator, nil }
-		logger.Printf("Simulator aktiv, kein echtes Gerät")
+		logger.Printf("simulator active, no real device")
 	}
 
 	a, err := app.New(dirs, cfg, logger, open, simulator)
@@ -181,26 +181,26 @@ func runDaemon(o options) error {
 				return
 			}
 			if err := spawn(append([]string{"ui"}, o.passthrough()...)...); err != nil {
-				logger.Printf("Fenster nicht geöffnet: %v", err)
+				logger.Printf("window not opened: %v", err)
 			}
 		}
 	}
 
 	token, err := app.LoadToken(dirs)
 	if err != nil {
-		return fmt.Errorf("Zugriffstoken: %w", err)
+		return fmt.Errorf("access token: %w", err)
 	}
 	srv := &http.Server{Handler: a.Handler(web.Files, openPath, token), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Printf("HTTP-Server: %v", err)
+			logger.Printf("HTTP server: %v", err)
 		}
 	}()
 	// Preloads the window hidden. The first scan or click only has to
 	// show it.
 	if !o.noWindow && cfg.KeepWindowLoaded {
 		if err := spawn(append([]string{"ui", "-hidden"}, o.passthrough()...)...); err != nil {
-			logger.Printf("Fenster nicht vorgeladen: %v", err)
+			logger.Printf("window not preloaded: %v", err)
 		}
 	}
 
@@ -216,12 +216,12 @@ func runDaemon(o options) error {
 						{Label: a.T("tray.open"), Default: true, Do: a.ShowWindow},
 						{Label: a.T("tray.scan"), Do: func() {
 							if err := a.RequestScan(); err != nil {
-								logger.Printf("Scan über das Symbol: %v", err)
+								logger.Printf("scan from the tray icon: %v", err)
 							}
 						}},
 						{Label: a.T("tray.folder"), Do: func() {
 							if err := openPath(a.Config().TargetDir, false); err != nil {
-								logger.Printf("Scan-Ordner: %v", err)
+								logger.Printf("scan folder: %v", err)
 							}
 						}},
 						{Separator: true},
@@ -230,7 +230,7 @@ func runDaemon(o options) error {
 				},
 			})
 			if err != nil {
-				logger.Printf("Symbol im Infobereich: %v", err)
+				logger.Printf("tray icon: %v", err)
 			}
 		}()
 	}
@@ -240,7 +240,7 @@ func runDaemon(o options) error {
 	shutdown, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	srv.Shutdown(shutdown)
-	logger.Printf("quickdocscan beendet")
+	logger.Printf("quickdocscan stopped")
 	return nil
 }
 
@@ -276,7 +276,7 @@ func quitService(o options) error {
 	}
 	res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("Dienst antwortet mit %s", res.Status)
+		return fmt.Errorf("the service answers with %s", res.Status)
 	}
 	return nil
 }
@@ -351,17 +351,17 @@ func runUI(o options) error {
 	}
 	token, err := app.LoadToken(dirs)
 	if err != nil {
-		return fmt.Errorf("Zugriffstoken: %w", err)
+		return fmt.Errorf("access token: %w", err)
 	}
-	foreign := fmt.Errorf("auf %s antwortet ein fremdes Programm, nicht der eigene Dienst. "+
-		"Anderen Port in %s eintragen (listen) oder das Programm beenden", cfg.Listen, dirs.ConfigFile())
+	foreign := fmt.Errorf("a foreign program answers on %s, not the own service. "+
+		"Enter another port in %s (listen) or quit that program", cfg.Listen, dirs.ConfigFile())
 	answered, genuine := check(cfg.Listen, token)
 	if answered && !genuine {
 		return foreign
 	}
 	if !answered {
 		if err := spawn(append([]string{"run"}, o.passthrough()...)...); err != nil {
-			return fmt.Errorf("Dienst startet nicht: %w", err)
+			return fmt.Errorf("the service does not start: %w", err)
 		}
 		deadline := time.Now().Add(8 * time.Second)
 		for !genuine {
@@ -369,7 +369,7 @@ func runUI(o options) error {
 				if answered {
 					return foreign
 				}
-				return fmt.Errorf("Dienst antwortet nicht auf %s, siehe %s", cfg.Listen, dirs.LogFile())
+				return fmt.Errorf("the service does not answer on %s, see %s", cfg.Listen, dirs.LogFile())
 			}
 			time.Sleep(100 * time.Millisecond)
 			answered, genuine = check(cfg.Listen, token)

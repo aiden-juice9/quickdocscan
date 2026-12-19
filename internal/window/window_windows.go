@@ -156,7 +156,7 @@ const (
 )
 
 // ErrNoRuntime means: the WebView2 runtime is missing.
-var ErrNoRuntime = errors.New("window: WebView2-Laufzeit nicht gefunden")
+var ErrNoRuntime = errors.New("window: WebView2 runtime not found")
 
 type rect struct{ Left, Top, Right, Bottom int32 }
 type point struct{ X, Y int32 }
@@ -265,7 +265,7 @@ func Open(url, dataDir string, o Options) error {
 			}
 			time.Sleep(100 * time.Millisecond) // the other window is just starting
 		}
-		return errors.New("window: laufendes Fenster nicht gefunden")
+		return errors.New("window: running window not found")
 	}
 	if mutex != 0 {
 		defer windows.CloseHandle(mutex)
@@ -315,7 +315,7 @@ func Open(url, dataDir string, o Options) error {
 		wsOverlappedWindow, uintptr(x), uintptr(y), uintptr(width), uintptr(height),
 		0, 0, instance, 0)
 	if hwnd == 0 {
-		return errors.New("window: Fenster lässt sich nicht anlegen")
+		return errors.New("window: cannot create the window")
 	}
 	// Makes Windows recalculate the frame without the title bar.
 	procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, swpFrameChanged|swpNoMoveSizeZ)

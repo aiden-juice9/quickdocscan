@@ -30,7 +30,7 @@ func start(t *testing.T, ocr bool) *testEnv {
 	root := t.TempDir()
 	dirs := Dirs{Config: root, Data: root}
 	cfg := DefaultConfig()
-	cfg.TargetDir = filepath.Join(root, "ziel")
+	cfg.TargetDir = filepath.Join(root, "target")
 	cfg.Scan.DPI = 150
 	cfg.OCR.Enabled = ocr
 	cfg.Language = "de"
@@ -53,7 +53,7 @@ func start(t *testing.T, ocr bool) *testEnv {
 		a.Close()
 	})
 	e := &testEnv{t: t, a: a, dev: dev, target: cfg.TargetDir}
-	e.until("Scanner bereit", func() bool { return a.Device().State == "idle" })
+	e.until("scanner ready", func() bool { return a.Device().State == "idle" })
 	return e
 }
 
@@ -62,7 +62,7 @@ func (e *testEnv) until(what string, cond func() bool) {
 	deadline := time.Now().Add(60 * time.Second)
 	for !cond() {
 		if time.Now().After(deadline) {
-			e.t.Fatalf("Zeitüberschreitung: %s", what)
+			e.t.Fatalf("timeout: %s", what)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -72,7 +72,7 @@ func (e *testEnv) until(what string, cond func() bool) {
 func (e *testEnv) settled(want int) []Doc {
 	e.t.Helper()
 	var docs []Doc
-	e.until("Dokumente fertig", func() bool {
+	e.until("documents done", func() bool {
 		docs = e.a.Store().Snapshot(100)
 		if len(docs) < want || e.a.Device().State != "idle" {
 			return false
@@ -101,7 +101,7 @@ func pdfText(t *testing.T, path string) (text string, pages int) {
 		t.Fatal(err)
 	}
 	if !bytes.HasPrefix(b, []byte("%PDF-1.4")) || !bytes.HasSuffix(b, []byte("%%EOF\n")) {
-		t.Fatalf("%s ist kein vollständiges PDF", path)
+		t.Fatalf("%s is not a complete PDF", path)
 	}
 	pages = bytes.Count(b, []byte("/Type /Page /Parent"))
 	for _, m := range streamRe.FindAllSubmatch(b, -1) {
@@ -133,35 +133,35 @@ func TestStackBecomesTwoDocuments(t *testing.T) {
 	e.dev.Press("start")
 	docs := e.settled(2)
 	if len(docs) != 2 {
-		t.Fatalf("%d Dokumente statt 2", len(docs))
+		t.Fatalf("%d documents, want 2", len(docs))
 	}
 
 	// Invoice: 2 sheets with a blank back, followed by the separator sheet.
 	if n := len(docs[0].Pages); n != 6 || kept(docs[0]) != 2 {
-		t.Errorf("Dokument 1: %d Seiten, %d im PDF", n, kept(docs[0]))
+		t.Errorf("document 1: %d pages, %d in the PDF", n, kept(docs[0]))
 	}
 	// Rental agreement: 1 sheet, printed on both sides.
 	if n := len(docs[1].Pages); n != 2 || kept(docs[1]) != 2 {
-		t.Errorf("Dokument 2: %d Seiten, %d im PDF", n, kept(docs[1]))
+		t.Errorf("document 2: %d pages, %d in the PDF", n, kept(docs[1]))
 	}
 	for i, d := range docs {
 		for _, p := range d.Pages {
-			t.Logf("Dokument %d %s Blatt %d Rückseite=%v Tinte=%.3f %% leer=%v", i+1, p.ID, p.Sheet, p.Back, p.Ink, p.Blank)
+			t.Logf("document %d %s sheet %d back=%v ink=%.3f %% blank=%v", i+1, p.ID, p.Sheet, p.Back, p.Ink, p.Blank)
 		}
 		if d.State != StateSaved {
-			t.Errorf("Dokument %d: Zustand %s (%s)", i+1, d.State, d.Error)
+			t.Errorf("document %d: state %s (%s)", i+1, d.State, d.Error)
 		}
 		_, pages := pdfText(t, d.Path)
 		if pages != kept(d) {
-			t.Errorf("Dokument %d: PDF hat %d Seiten, erwartet %d", i+1, pages, kept(d))
+			t.Errorf("document %d: the PDF has %d pages, want %d", i+1, pages, kept(d))
 		}
 	}
 	today := time.Now().Format("02012006")
 	if docs[0].Name != "img"+today+"_0001" || docs[1].Name != "img"+today+"_0002" {
-		t.Errorf("Namen: %q, %q", docs[0].Name, docs[1].Name)
+		t.Errorf("names: %q, %q", docs[0].Name, docs[1].Name)
 	}
 	if left, _ := filepath.Glob(filepath.Join(e.target, "*.tmp")); len(left) != 0 {
-		t.Errorf("Zwischendateien liegen noch im Zielordner: %v", left)
+		t.Errorf("temporary files left in the target folder: %v", left)
 	}
 }
 
@@ -173,7 +173,7 @@ func TestEditing(t *testing.T) {
 	}
 	docs := e.settled(1)
 	if len(docs) != 1 || kept(docs[0]) != 2 {
-		t.Fatalf("Ausgangslage: %d Dokumente", len(docs))
+		t.Fatalf("initial state: %d documents", len(docs))
 	}
 	id := docs[0].ID
 
@@ -181,7 +181,7 @@ func TestEditing(t *testing.T) {
 	if err := e.a.SetRemoved(id, "p0002", false); err != nil {
 		t.Fatal(err)
 	}
-	e.until("PDF mit drei Seiten", func() bool {
+	e.until("PDF with three pages", func() bool {
 		d, _ := e.a.Store().Get(id)
 		_, n := pdfText(t, d.Path)
 		return n == 3
@@ -191,7 +191,7 @@ func TestEditing(t *testing.T) {
 	if err := e.a.Rotate(id, "p0001", true); err != nil {
 		t.Fatal(err)
 	}
-	e.until("gedrehte Seite", func() bool {
+	e.until("rotated page", func() bool {
 		d, _ := e.a.Store().Get(id)
 		b, _ := os.ReadFile(d.Path)
 		return d.Pages[0].Ready && bytes.Contains(b, []byte("/MediaBox [0 0 841.92 595.20]"))
@@ -199,22 +199,22 @@ func TestEditing(t *testing.T) {
 
 	// Renaming moves the file.
 	old := docs[0].Path
-	if err := e.a.Rename(id, `Rechnung: Stadtwerke?.pdf`); err != nil {
+	if err := e.a.Rename(id, `Invoice: Utilities?.pdf`); err != nil {
 		t.Fatal(err)
 	}
 	d, _ := e.a.Store().Get(id)
-	if d.Name != "Rechnung Stadtwerke" || filepath.Base(d.Path) != "Rechnung Stadtwerke.pdf" {
-		t.Errorf("nach Umbenennen: %q, %q", d.Name, d.Path)
+	if d.Name != "Invoice Utilities" || filepath.Base(d.Path) != "Invoice Utilities.pdf" {
+		t.Errorf("after renaming: %q, %q", d.Name, d.Path)
 	}
 	if _, err := os.Stat(old); !os.IsNotExist(err) {
-		t.Errorf("alte Datei %s ist noch da", old)
+		t.Errorf("the old file %s is still there", old)
 	}
 
 	// Splitting before sheet 2: two documents, two files.
 	if err := e.a.Split(id, "p0003"); err != nil {
 		t.Fatal(err)
 	}
-	e.until("zwei PDFs nach dem Trennen", func() bool {
+	e.until("two PDFs after the split", func() bool {
 		all := e.a.Store().Snapshot(10)
 		if len(all) != 2 {
 			return false
@@ -231,7 +231,7 @@ func TestEditing(t *testing.T) {
 	})
 	all := e.a.Store().Snapshot(10)
 	if len(all[0].Pages) != 2 || len(all[1].Pages) != 2 || all[1].ID != id {
-		t.Errorf("nach dem Trennen: %d und %d Seiten", len(all[1].Pages), len(all[0].Pages))
+		t.Errorf("after the split: %d and %d pages", len(all[1].Pages), len(all[0].Pages))
 	}
 
 	// Dropping all pages: the PDF is deleted, the pages stay.
@@ -239,12 +239,12 @@ func TestEditing(t *testing.T) {
 	for _, p := range second.Pages {
 		e.a.SetRemoved(second.ID, p.ID, true)
 	}
-	e.until("leeres Dokument", func() bool {
+	e.until("empty document", func() bool {
 		x, _ := e.a.Store().Get(second.ID)
 		return x.State == StateEmpty
 	})
 	if _, err := os.Stat(second.Path); !os.IsNotExist(err) {
-		t.Errorf("PDF des leeren Dokuments ist noch da")
+		t.Errorf("the PDF of the empty document is still there")
 	}
 
 	// Deleting removes the PDF and the spool entry.
@@ -253,19 +253,19 @@ func TestEditing(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(d.Path); !os.IsNotExist(err) {
-		t.Errorf("PDF nach dem Löschen noch da")
+		t.Errorf("the PDF is still there after deleting")
 	}
 }
 
 func TestEmptyFeederMakesNoDocument(t *testing.T) {
 	e := start(t, false)
 	e.dev.Press("start")
-	e.until("Meldung", func() bool { return e.a.Notice().Seq > 0 })
+	e.until("notice", func() bool { return e.a.Notice().Seq > 0 })
 	if n := e.a.Notice(); !strings.Contains(n.Text, "Kein Papier") {
-		t.Errorf("Meldung: %q", n.Text)
+		t.Errorf("notice: %q", n.Text)
 	}
 	if docs := e.a.Store().Snapshot(10); len(docs) != 0 {
-		t.Errorf("%d Dokumente ohne Papier", len(docs))
+		t.Errorf("%d documents without paper", len(docs))
 	}
 }
 
@@ -275,35 +275,35 @@ func TestStopKeepsScannedPages(t *testing.T) {
 	stack := sim.DemoStack(150)
 	e.dev.Load(stack[0], stack[1], stack[3], stack[0], stack[1])
 	e.dev.Press("start")
-	e.until("erste Seite", func() bool {
+	e.until("first page", func() bool {
 		d := e.a.Store().Snapshot(1)
 		return len(d) == 1 && len(d[0].Pages) >= 1
 	})
 	e.a.StopScan()
 	docs := e.settled(1)
 	if n := len(docs[0].Pages); n == 0 || n >= 10 {
-		t.Errorf("%d Seiten nach dem Stopp", n)
+		t.Errorf("%d pages after the stop", n)
 	}
 	if docs[0].State != StateSaved {
-		t.Errorf("Zustand %s", docs[0].State)
+		t.Errorf("state %s", docs[0].State)
 	}
 }
 
 func TestOCRTextLayer(t *testing.T) {
 	e := start(t, true)
 	if e.a.ocr == nil {
-		t.Skip("keine Texterkennung auf diesem System")
+		t.Skip("no text recognition on this system")
 	}
 	e.dev.Load(sim.DemoStack(150)[3]) // rental agreement, both sides
 	e.dev.Press("start")
 	docs := e.settled(1)
 	text, pages := pdfText(t, docs[0].Path)
 	if pages != 2 {
-		t.Fatalf("%d Seiten", pages)
+		t.Fatalf("%d pages", pages)
 	}
 	for _, want := range []string{"rental", "Garage", "landlord", "remote"} {
 		if !strings.Contains(text, want) {
-			t.Errorf("Text %q fehlt im PDF. Erkannt: %.300s", want, text)
+			t.Errorf("text %q is missing in the PDF. Recognised: %.300s", want, text)
 		}
 	}
 }
@@ -312,15 +312,15 @@ func TestNextName(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 12, 19, 8, 5, 0, 0, time.Local)
 	if got := NextName("img{DD}{MM}{YYYY}_{NNNN}", dir, now, nil); got != "img19122026_0001" {
-		t.Errorf("erster Name: %s", got)
+		t.Errorf("first name: %s", got)
 	}
 	os.WriteFile(filepath.Join(dir, "img19122026_0001.pdf"), nil, 0o644)
 	taken := map[string]bool{"img19122026_0002": true}
 	if got := NextName("img{DD}{MM}{YYYY}_{NNNN}", dir, now, taken); got != "img19122026_0003" {
-		t.Errorf("dritter Name: %s", got)
+		t.Errorf("third name: %s", got)
 	}
 	if got := NextName("Scan {YYYY}-{MM}-{DD}", dir, now, nil); got != "Scan 2026-12-19_0001" {
-		t.Errorf("Muster ohne Zähler: %s", got)
+		t.Errorf("pattern without counter: %s", got)
 	}
 }
 
@@ -340,45 +340,45 @@ func TestAppendMode(t *testing.T) {
 	e.dev.Press("start")
 	docs := e.settled(1)
 	if kept(docs[0]) != 1 || docs[0].State != StateSaved {
-		t.Fatalf("erster Durchgang: %d Seiten im PDF, Zustand %s", kept(docs[0]), docs[0].State)
+		t.Fatalf("first pass: %d pages in the PDF, state %s", kept(docs[0]), docs[0].State)
 	}
 	first := docs[0]
 	if dev := e.a.Device(); dev.AppendDoc != first.ID || dev.AppendUntil.IsZero() {
-		t.Fatalf("Dokument nicht offen: %+v", dev)
+		t.Fatalf("document not open: %+v", dev)
 	}
 
 	// Second pass: same file, two pages, sheet 2.
 	e.dev.Load(stack[1])
 	e.dev.Press("start")
-	e.until("zweiter Durchgang fertig", func() bool {
+	e.until("second pass done", func() bool {
 		d, _ := e.a.Store().Get(first.ID)
 		return e.a.Device().State == "idle" && d.State == StateSaved && kept(d) == 2
 	})
 	docs = e.settled(1)
 	if len(docs) != 1 {
-		t.Fatalf("%d Dokumente statt 1", len(docs))
+		t.Fatalf("%d documents, want 1", len(docs))
 	}
 	d := docs[0]
 	if d.Path != first.Path || d.Name != first.Name {
-		t.Errorf("Datei hat gewechselt: %q -> %q", first.Path, d.Path)
+		t.Errorf("the file has changed: %q -> %q", first.Path, d.Path)
 	}
 	if last := d.Pages[len(d.Pages)-1]; last.Sheet != 2 {
-		t.Errorf("letzte Seite gehört zu Blatt %d statt 2", last.Sheet)
+		t.Errorf("the last page belongs to sheet %d, want 2", last.Sheet)
 	}
 	if _, pages := pdfText(t, d.Path); pages != 2 {
-		t.Errorf("PDF hat %d Seiten statt 2", pages)
+		t.Errorf("the PDF has %d pages, want 2", pages)
 	}
 	if files, _ := filepath.Glob(filepath.Join(e.target, "*.pdf")); len(files) != 1 {
-		t.Errorf("%d PDFs im Zielordner statt 1", len(files))
+		t.Errorf("%d PDFs in the target folder, want 1", len(files))
 	}
 
 	// The red button outside a scan finishes the document.
 	e.dev.Press("stop")
-	e.until("abgeschlossen", func() bool { return e.a.Device().AppendDoc == "" })
+	e.until("finished", func() bool { return e.a.Device().AppendDoc == "" })
 	e.dev.Load(stack[3])
 	e.dev.Press("start")
 	if docs = e.settled(2); len(docs) != 2 {
-		t.Fatalf("%d Dokumente statt 2 nach dem Abschließen", len(docs))
+		t.Fatalf("%d documents after finishing, want 2", len(docs))
 	}
 }
 
@@ -394,11 +394,11 @@ func TestAppendWindowExpires(t *testing.T) {
 	e.dev.Load(stack[0])
 	e.dev.Press("start")
 	e.settled(1)
-	e.until("Frist abgelaufen", func() bool { return e.a.Device().AppendDoc == "" })
+	e.until("deadline expired", func() bool { return e.a.Device().AppendDoc == "" })
 	e.dev.Load(stack[1])
 	e.dev.Press("start")
 	if docs := e.settled(2); len(docs) != 2 {
-		t.Fatalf("%d Dokumente statt 2 nach Ablauf der Frist", len(docs))
+		t.Fatalf("%d documents after the deadline, want 2", len(docs))
 	}
 }
 
@@ -410,12 +410,12 @@ func TestNoAppendByDefault(t *testing.T) {
 	e.dev.Press("start")
 	e.settled(1)
 	if id := e.a.Device().AppendDoc; id != "" {
-		t.Errorf("Dokument %s offen, obwohl der Modus aus ist", id)
+		t.Errorf("document %s is open although the mode is off", id)
 	}
 	e.dev.Load(stack[1])
 	e.dev.Press("start")
 	if docs := e.settled(2); len(docs) != 2 {
-		t.Fatalf("%d Dokumente statt 2", len(docs))
+		t.Fatalf("%d documents, want 2", len(docs))
 	}
 }
 

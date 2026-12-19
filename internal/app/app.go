@@ -115,13 +115,13 @@ func New(dirs Dirs, cfg Config, logger *log.Logger, open Opener, simulator *sim.
 	if cfg.OCR.Enabled {
 		eng, err := ocr.New(dirs.Data, cfg.OCR.Language)
 		if err != nil {
-			logger.Printf("Texterkennung nicht verfügbar: %v", err)
+			logger.Printf("text recognition not available: %v", err)
 		} else {
 			a.ocr = eng
 		}
 	}
 	if n := st.Expire(cfg.KeepDays); n > 0 {
-		logger.Printf("%d alte Dokumente aus dem Spool entfernt", n)
+		logger.Printf("%d old documents removed from the spool", n)
 	}
 	return a, nil
 }
@@ -225,7 +225,7 @@ func (a *App) Run(ctx context.Context) {
 		}
 		err = a.serve(ctx, t)
 		if err != nil && ctx.Err() == nil {
-			a.log.Printf("Verbindung zum Scanner beendet: %v", err)
+			a.log.Printf("connection to the scanner closed: %v", err)
 		}
 		if a.sim == nil {
 			t.Close()
@@ -259,14 +259,14 @@ func (a *App) serve(ctx context.Context, t esci2.Transport) error {
 	if a.TracePackets {
 		sc.Trace = func(dir string, b []byte) {
 			if len(b) > 96 {
-				a.log.Printf("%s %q… (%d Byte)", dir, b[:96], len(b))
+				a.log.Printf("%s %q… (%d bytes)", dir, b[:96], len(b))
 			} else {
 				a.log.Printf("%s %q", dir, b)
 			}
 		}
 	}
 	if err := lockRetry(ctx, sc); err != nil {
-		return fmt.Errorf("Gerät antwortet nicht: %w", err)
+		return fmt.Errorf("the device does not answer: %w", err)
 	}
 	info, err := sc.Info()
 	if err != nil {
@@ -279,7 +279,7 @@ func (a *App) serve(ctx context.Context, t esci2.Transport) error {
 	if err := sc.Unlock(); err != nil {
 		return err
 	}
-	a.log.Printf("Scanner verbunden: %s, Firmware %s, Seriennummer %s", info.Product, info.Version, info.Serial)
+	a.log.Printf("scanner connected: %s, firmware %s, serial number %s", info.Product, info.Version, info.Serial)
 	a.setDevice(func(d *DeviceState) {
 		d.State, d.Model, d.Serial, d.Buttons = "idle", info.Product, info.Serial, true
 	})
@@ -331,7 +331,7 @@ func (a *App) serve(ctx context.Context, t esci2.Transport) error {
 			case <-ctx.Done():
 				return nil
 			case pkt := <-events:
-				a.log.Printf("Altes Tastenpaket %s verworfen", hex.EncodeToString(pkt))
+				a.log.Printf("stale button packet %s discarded", hex.EncodeToString(pkt))
 			case <-stale:
 				break drain
 			}
@@ -346,12 +346,12 @@ func (a *App) serve(ctx context.Context, t esci2.Transport) error {
 			// Checks whether only the event channel fails or the device
 			// is gone.
 			if lerr := lockRetry(ctx, sc); lerr != nil {
-				return fmt.Errorf("Gerät nicht mehr erreichbar: %w", err)
+				return fmt.Errorf("the device is no longer reachable: %w", err)
 			}
 			if uerr := sc.Unlock(); uerr != nil {
 				return uerr
 			}
-			a.log.Printf("Tastenereignisse nicht lesbar (%v), neuer Versuch in 10 Sekunden", err)
+			a.log.Printf("button events not readable (%v), next attempt in 10 seconds", err)
 			a.setDevice(func(d *DeviceState) { d.Buttons = false })
 			time.AfterFunc(10*time.Second, func() {
 				if ictx.Err() == nil {
@@ -361,10 +361,10 @@ func (a *App) serve(ctx context.Context, t esci2.Transport) error {
 			})
 		case pkt := <-events:
 			kind := a.classify(pkt)
-			a.log.Printf("Tastenpaket %s (%s)", hex.EncodeToString(pkt), kind)
+			a.log.Printf("button packet %s (%s)", hex.EncodeToString(pkt), kind)
 			switch kind {
 			case "start":
-				if err := a.runScan(ctx, sc, info, caps, events, "Taste am Gerät"); err != nil {
+				if err := a.runScan(ctx, sc, info, caps, events, "button on the device"); err != nil {
 					return err
 				}
 			case "stop":
@@ -373,7 +373,7 @@ func (a *App) serve(ctx context.Context, t esci2.Transport) error {
 				a.FinishAppend()
 			}
 		case <-a.scanReq:
-			if err := a.runScan(ctx, sc, info, caps, events, "Oberfläche"); err != nil {
+			if err := a.runScan(ctx, sc, info, caps, events, "interface"); err != nil {
 				return err
 			}
 		}
@@ -620,7 +620,7 @@ func (a *App) runScan(ctx context.Context, sc *esci2.Scanner, info esci2.Info, c
 		}
 		pg, err := a.store.AddPage(doc.ID, Page{Sheet: sheet, Back: p.Back, Width: w, Height: h, Rotate: rot}, p.JPEG)
 		if err != nil {
-			a.log.Printf("Seite nicht gespeichert: %v", err)
+			a.log.Printf("page not saved: %v", err)
 			return
 		}
 		a.enqueue(doc.ID, pg.ID)
@@ -633,7 +633,7 @@ func (a *App) runScan(ctx context.Context, sc *esci2.Scanner, info esci2.Info, c
 
 	unlockErr := sc.Unlock()
 	a.setDevice(func(d *DeviceState) { d.State = "idle" })
-	a.log.Printf("Scan (%s): %d Seiten in %.1f s, erste Seite nach %.2f s",
+	a.log.Printf("scan (%s): %d pages in %.1f s, first page after %.2f s",
 		source, count, time.Since(began).Seconds(), first.Seconds())
 
 	var devErr *esci2.DeviceError
@@ -701,12 +701,12 @@ func (a *App) process(docID, pageID string) {
 	file := a.store.PageFile(docID, pageID)
 	data, err := os.ReadFile(file)
 	if err != nil {
-		a.log.Printf("Seite %s/%s nicht lesbar: %v", docID, pageID, err)
+		a.log.Printf("page %s/%s not readable: %v", docID, pageID, err)
 		return
 	}
 	res, err := imaging.Analyze(data, pg.Rotate, 440)
 	if err != nil {
-		a.log.Printf("Seite %s/%s: %v", docID, pageID, err)
+		a.log.Printf("page %s/%s: %v", docID, pageID, err)
 	}
 	firstRun := !pg.Ready && pg.Version == 0
 	rotate, oriented := pg.Rotate, pg.Oriented
@@ -725,7 +725,7 @@ func (a *App) process(docID, pageID string) {
 			words, err = a.ocr.Recognize(file, pg.Rotate)
 		}
 		if err != nil {
-			a.log.Printf("Texterkennung %s/%s: %v", docID, pageID, err)
+			a.log.Printf("text recognition %s/%s: %v", docID, pageID, err)
 			words = nil
 		}
 		// An empty result is stored as well. It replaces the word
@@ -888,7 +888,7 @@ func (a *App) splitAtSeparators(docID string) []string {
 		}
 		nd, err := a.store.MovePages(cur, cut)
 		if err != nil {
-			a.log.Printf("Trennen von %s: %v", cur, err)
+			a.log.Printf("splitting %s: %v", cur, err)
 			return ids
 		}
 		ids = append(ids, nd.ID)
@@ -993,7 +993,7 @@ func (a *App) writeDoc(docID string) {
 		}
 		return nil
 	})
-	a.log.Printf("PDF geschrieben: %s (%d Seiten, %d kB)", path, len(pages), buf.Len()/1024)
+	a.log.Printf("PDF written: %s (%d pages, %d kB)", path, len(pages), buf.Len()/1024)
 }
 
 // scheduleWrite rewrites the PDF shortly after the last change.

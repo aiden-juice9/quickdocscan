@@ -14,7 +14,7 @@ import (
 	"quickdocscan/internal/i18n"
 )
 
-var errLinux = errors.New("unter Linux noch nicht eingebaut")
+var errLinux = errors.New("not implemented on Linux yet")
 
 func openDevice(cfg app.DeviceConfig) (esci2.Transport, error) { return nil, errLinux }
 
@@ -34,7 +34,7 @@ func openPath(path string, reveal bool) error {
 
 func openURL(url string) error {
 	if !strings.HasPrefix(url, "http://127.0.0.1:") {
-		return errors.New("fremde Adresse " + url)
+		return errors.New("foreign address " + url)
 	}
 	return exec.Command("xdg-open", url).Start()
 }

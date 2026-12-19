@@ -165,7 +165,7 @@ func Run(ctx context.Context, o Options) error {
 	}
 	hicon = icon.Handle(int(size))
 	if hicon == 0 {
-		return errors.New("tray: Symbol lässt sich nicht anlegen")
+		return errors.New("tray: cannot create the icon")
 	}
 	defer procDestroyIcon.Call(hicon)
 
@@ -178,7 +178,7 @@ func Run(ctx context.Context, o Options) error {
 	hwnd, _, _ = procCreateWindow.Call(0, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(utf16(o.Tip))),
 		0, 0, 0, 0, 0, 0, 0, instance, 0)
 	if hwnd == 0 {
-		return errors.New("tray: Fenster für das Symbol lässt sich nicht anlegen")
+		return errors.New("tray: cannot create the window for the icon")
 	}
 	// When Explorer restarts, the icon is gone. Explorer then sends this
 	// message.
