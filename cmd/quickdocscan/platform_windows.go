@@ -18,6 +18,7 @@ import (
 
 	"quickdocscan/internal/app"
 	"quickdocscan/internal/esci2"
+	"quickdocscan/internal/i18n"
 	"quickdocscan/internal/usbscan"
 )
 
@@ -31,7 +32,7 @@ func openDevice(cfg app.DeviceConfig) (esci2.Transport, error) {
 // Verknüpfungen oder Adressen starten.
 func openPath(path string, reveal bool) error {
 	if !filepath.IsAbs(path) || strings.HasPrefix(path, `\\`) {
-		return fmt.Errorf("%s ist kein lokaler Pfad", path)
+		return i18n.E("error.path.local", "path", path)
 	}
 	st, err := os.Stat(path)
 	if err != nil {
@@ -41,7 +42,7 @@ func openPath(path string, reveal bool) error {
 		return exec.Command("explorer.exe", path).Start()
 	}
 	if !strings.EqualFold(filepath.Ext(path), ".pdf") {
-		return fmt.Errorf("%s ist kein PDF", path)
+		return i18n.E("error.path.pdf", "path", path)
 	}
 	if reveal {
 		return exec.Command("explorer.exe", "/select,"+path).Start()

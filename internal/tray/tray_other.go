@@ -17,7 +17,7 @@ type Item struct {
 type Options struct {
 	Tip     string
 	OnClick func()
-	Items   []Item
+	Items   func() []Item
 }
 
 // Run gibt es nur unter Windows. Hier wartet es, bis ctx endet.

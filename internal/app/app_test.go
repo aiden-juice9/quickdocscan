@@ -32,6 +32,7 @@ func start(t *testing.T, ocr bool) *testEnv {
 	cfg.TargetDir = filepath.Join(root, "ziel")
 	cfg.Scan.DPI = 150
 	cfg.OCR.Enabled = ocr
+	cfg.Language = "de"
 	dev := sim.New()
 	dev.Blank = sim.BlankPage(150)
 	logger := log.New(io.Discard, "", 0)

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"quickdocscan/internal/i18n"
 	"quickdocscan/internal/pdf"
 )
 
@@ -42,6 +43,7 @@ type Doc struct {
 	Path    string    `json:"path"`  // geschriebenes PDF, leer solange keins da ist
 	State   string    `json:"state"` // scanning, processing, saved, empty, error
 	Error   string    `json:"error,omitempty"`
+	ErrMsg  *i18n.Msg `json:"errorMsg,omitempty"` // Error as a translatable text, nil for errors without one
 	DPI     int       `json:"dpi"`
 	Pages   []*Page   `json:"pages"`
 	Bytes   int64     `json:"bytes"`
@@ -86,7 +88,8 @@ func OpenStore(dir string, onChange func()) (*Store, error) {
 		// Ein Dokument, das beim letzten Lauf nicht fertig wurde.
 		if d.State == StateScanning || d.State == StateProcessing {
 			d.State = StateError
-			d.Error = "Der Dienst wurde beendet, bevor das Dokument fertig war. Die Seiten sind noch da."
+			interrupted := i18n.E("error.doc.interrupted")
+			d.Error, d.ErrMsg = interrupted.Error(), i18n.Default().Stored(interrupted)
 		}
 		s.docs = append(s.docs, &d)
 	}
@@ -148,7 +151,7 @@ func (s *Store) AddPage(docID string, p Page, jpeg []byte) (*Page, error) {
 	d := s.find(docID)
 	if d == nil {
 		s.mu.Unlock()
-		return nil, fmt.Errorf("Dokument %s gibt es nicht", docID)
+		return nil, i18n.E("error.doc.missing", "doc", docID)
 	}
 	p.ID = fmt.Sprintf("p%04d", len(d.Pages)+1)
 	s.mu.Unlock()
@@ -190,10 +193,13 @@ func (s *Store) Update(docID string, fn func(d *Doc) error) error {
 	defer s.mu.Unlock()
 	d := s.find(docID)
 	if d == nil {
-		return fmt.Errorf("Dokument %s gibt es nicht", docID)
+		return i18n.E("error.doc.missing", "doc", docID)
 	}
 	if err := fn(d); err != nil {
 		return err
+	}
+	if d.Error == "" {
+		d.ErrMsg = nil
 	}
 	s.save(d)
 	s.changed()
@@ -255,10 +261,10 @@ func (s *Store) MovePages(docID string, from int) (*Doc, error) {
 	defer s.mu.Unlock()
 	d := s.find(docID)
 	if d == nil {
-		return nil, fmt.Errorf("Dokument %s gibt es nicht", docID)
+		return nil, i18n.E("error.doc.missing", "doc", docID)
 	}
 	if from <= 0 || from >= len(d.Pages) {
-		return nil, fmt.Errorf("an dieser Stelle lässt sich nicht trennen")
+		return nil, i18n.E("error.split")
 	}
 	s.seq++
 	// Die Zeit des neuen Dokuments liegt knapp hinter der des alten,
@@ -317,7 +323,7 @@ func (s *Store) Remove(docID string) error {
 			return err
 		}
 	}
-	return fmt.Errorf("Dokument %s gibt es nicht", docID)
+	return i18n.E("error.doc.missing", "doc", docID)
 }
 
 // Expire löscht Spool-Einträge, die älter als keepDays Tage sind. Die

@@ -1,13 +1,12 @@
 package app
 
 import (
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 
+	"quickdocscan/internal/i18n"
 	"quickdocscan/internal/sim"
 )
 
@@ -57,7 +56,7 @@ func (a *App) Store() *Store { return a.store }
 
 func busy(d *Doc) error {
 	if d.State == StateScanning || d.State == StateProcessing {
-		return errors.New("Das Dokument wird gerade noch verarbeitet")
+		return i18n.E("error.doc.busy")
 	}
 	return nil
 }
@@ -70,7 +69,7 @@ func (a *App) SetRemoved(docID, pageID string, removed bool) error {
 		}
 		p := d.page(pageID)
 		if p == nil {
-			return fmt.Errorf("Seite %s gibt es nicht", pageID)
+			return i18n.E("error.page.missing", "page", pageID)
 		}
 		p.Removed = removed
 		return nil
@@ -90,7 +89,7 @@ func (a *App) Rotate(docID, pageID string, clockwise bool) error {
 		}
 		p := d.page(pageID)
 		if p == nil {
-			return fmt.Errorf("Seite %s gibt es nicht", pageID)
+			return i18n.E("error.page.missing", "page", pageID)
 		}
 		if clockwise {
 			p.Rotate = (p.Rotate + 90) % 360
@@ -111,7 +110,7 @@ func (a *App) Rotate(docID, pageID string, clockwise bool) error {
 func (a *App) Split(docID, pageID string) error {
 	d, ok := a.store.Get(docID)
 	if !ok {
-		return fmt.Errorf("Dokument %s gibt es nicht", docID)
+		return i18n.E("error.doc.missing", "doc", docID)
 	}
 	if err := busy(&d); err != nil {
 		return err
@@ -138,7 +137,7 @@ func (a *App) Split(docID, pageID string) error {
 func (a *App) SaveAgain(docID string) error {
 	d, ok := a.store.Get(docID)
 	if !ok {
-		return fmt.Errorf("Dokument %s gibt es nicht", docID)
+		return i18n.E("error.doc.missing", "doc", docID)
 	}
 	if err := busy(&d); err != nil {
 		return err
@@ -151,7 +150,7 @@ func (a *App) SaveAgain(docID string) error {
 func (a *App) Rename(docID, name string) error {
 	name = CleanName(name)
 	if name == "" {
-		return errors.New("Der Name ist leer oder enthält nur unerlaubte Zeichen")
+		return i18n.E("error.name.empty")
 	}
 	a.writeMu.Lock()
 	defer a.writeMu.Unlock()
@@ -168,7 +167,7 @@ func (a *App) Rename(docID, name string) error {
 			return nil
 		}
 		if _, err := os.Stat(target); err == nil {
-			return fmt.Errorf("Eine Datei %s.pdf gibt es schon", name)
+			return i18n.E("error.name.exists", "name", name)
 		}
 		if err := os.Rename(d.Path, target); err != nil {
 			return err
@@ -184,7 +183,7 @@ func (a *App) Delete(docID string) error {
 	defer a.writeMu.Unlock()
 	d, ok := a.store.Get(docID)
 	if !ok {
-		return fmt.Errorf("Dokument %s gibt es nicht", docID)
+		return i18n.E("error.doc.missing", "doc", docID)
 	}
 	if err := busy(&d); err != nil {
 		return err
@@ -206,7 +205,7 @@ func (a *App) Delete(docID string) error {
 // SimLoad legt den Demo-Stapel in den Einzug des Simulators.
 func (a *App) SimLoad() error {
 	if a.sim == nil {
-		return errors.New("Kein Simulator aktiv")
+		return i18n.E("error.sim.off")
 	}
 	a.sim.Load(sim.DemoStack(a.Config().Scan.DPI)...)
 	a.hub.Notify()
@@ -216,7 +215,7 @@ func (a *App) SimLoad() error {
 // SimPress drückt eine Taste am Simulator.
 func (a *App) SimPress(button string) error {
 	if a.sim == nil {
-		return errors.New("Kein Simulator aktiv")
+		return i18n.E("error.sim.off")
 	}
 	a.sim.Press(button)
 	return nil

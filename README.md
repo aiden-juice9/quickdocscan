@@ -101,6 +101,7 @@ Most settings are in the window. All of them are in `%APPDATA%\quickdocscan\conf
 target_dir = 'D:\Scans'
 name_pattern = "img{DD}{MM}{YYYY}_{NNNN}"
 listen = "127.0.0.1:47410"
+language = "auto"    # or a language code such as "en" or "de"
 show_window_on_scan = true
 keep_window_loaded = true
 tray_icon = true
@@ -120,12 +121,20 @@ append_seconds = 0   # keep a document open for more pages: seconds, or -1 until
 
 The log and the page spool are in `%LOCALAPPDATA%\quickdocscan`.
 
+## Languages
+
+The interface comes in English and German. With the setting "Automatic" it follows the display language of Windows; any other choice under Settings → Language applies at once, without a restart. That covers the window, the messages, the menu of the notification area icon and the folder dialog.
+
+Each language is one JSON file in [`web/lang`](web/lang). To add yours, copy `en.json`, translate the values and open a pull request. No code changes are needed, and a test checks the file. The details are in [docs/TRANSLATING.md](docs/TRANSLATING.md).
+
+The log and the command line output are not translated.
+
 ## Status
 
 Early, and in daily use by exactly one person.
 
 - Tested with one device: DS-410, firmware 1.11. Other ESC/I-2 scanners may work after adjusting `vendor_id`, `product_id` and the button packets, but none has been tried.
-- The interface is in German.
+- The interface is in English and German. More languages are welcome, see [Languages](#languages).
 - A Linux version is planned. The protocol code already builds there, the USB transport is missing.
 
 ## Licence

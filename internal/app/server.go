@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"quickdocscan/internal/i18n"
 )
 
 type stateJSON struct {
@@ -23,6 +25,10 @@ type stateJSON struct {
 	Config Config      `json:"config"`
 	Docs   []Doc       `json:"docs"`
 	OCR    bool        `json:"ocr"`
+	// Lang is the effective language, Languages lists the available ones.
+	// The setting itself, which may be "auto", is Config.Language.
+	Lang      string          `json:"lang"`
+	Languages []i18n.Language `json:"languages"`
 }
 
 // Handler liefert die Oberfläche und die Schnittstelle. opener öffnet
@@ -33,10 +39,23 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 	mux.Handle("GET /", http.FileServerFS(web))
 
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
+		lang := a.Lang()
 		writeJSON(w, stateJSON{
 			Device: a.Device(), Notice: a.Notice(), Config: a.Config(),
-			Docs: a.store.Snapshot(40), OCR: a.ocr != nil,
+			Docs: a.localize(a.store.Snapshot(40), lang), OCR: a.ocr != nil,
+			Lang: lang, Languages: a.Languages(),
 		})
+	})
+
+	// All texts of one language as a flat JSON object. Missing keys carry
+	// the English text.
+	mux.HandleFunc("GET /api/lang/{code}", func(w http.ResponseWriter, r *http.Request) {
+		code := r.PathValue("code")
+		if !a.texts.Has(code) {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, a.texts.Messages(code))
 	})
 
 	mux.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +114,7 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 			if err := fn(r, body); err != nil {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusConflict)
-				json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+				json.NewEncoder(w).Encode(map[string]string{"error": a.texts.ErrorText(a.Lang(), err)})
 				return
 			}
 			writeJSON(w, map[string]bool{"ok": true})
@@ -138,7 +157,7 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 	post("/api/docs/{doc}/open", func(r *http.Request, b map[string]any) error {
 		d, ok := a.store.Get(safe(r.PathValue("doc")))
 		if !ok || d.Path == "" {
-			return fmt.Errorf("Zu diesem Dokument gibt es kein PDF")
+			return i18n.E("error.doc.noPdf")
 		}
 		reveal, _ := b["reveal"].(bool)
 		return opener(d.Path, reveal)
@@ -159,6 +178,7 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 		// Nur die Felder, die die Oberfläche anbietet.
 		var in struct {
 			TargetDir        *string `json:"targetDir"`
+			Language         *string `json:"language"`
 			ShowWindowOnScan *bool   `json:"showWindowOnScan"`
 			Scan             *struct {
 				DPI    *int    `json:"dpi"`
@@ -176,6 +196,12 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 		}
 		if in.TargetDir != nil {
 			cfg.TargetDir = strings.TrimSpace(*in.TargetDir)
+		}
+		if in.Language != nil {
+			if err := CheckLanguage(*in.Language); err != nil {
+				return err
+			}
+			cfg.Language = *in.Language
 		}
 		if in.ShowWindowOnScan != nil {
 			cfg.ShowWindowOnScan = *in.ShowWindowOnScan
@@ -211,7 +237,7 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 		return a.SimPress(button)
 	})
 
-	return guard(mux, token)
+	return a.guard(mux, token)
 }
 
 // safe lässt nur Zeichen zu, die in den eigenen Kennungen vorkommen.
@@ -235,7 +261,7 @@ const cookieName = "quickdocscan"
 //     ein Cookie.
 //   - Ändernde Anfragen brauchen zusätzlich einen Kopf, den ein Browser
 //     fremden Webseiten nicht erlaubt.
-func guard(next http.Handler, token string) http.Handler {
+func (a *App) guard(next http.Handler, token string) http.Handler {
 	ok := func(given string) bool {
 		return token != "" && subtle.ConstantTimeCompare([]byte(given), []byte(token)) == 1
 	}
@@ -261,6 +287,9 @@ func guard(next http.Handler, token string) http.Handler {
 				http.Error(w, "Zufallszahl fehlt", http.StatusBadRequest)
 				return
 			}
+			// The window process reads the effective language from this
+			// header.
+			w.Header().Set("Content-Language", a.Lang())
 			w.Write([]byte(PingProof(token, nonce)))
 			return
 		}
@@ -280,7 +309,8 @@ func guard(next http.Handler, token string) http.Handler {
 			authed = ok(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 		}
 		if !authed {
-			http.Error(w, "Kein Zugriff. Bitte das Fenster über das Programm Quick Document Scan öffnen.", http.StatusUnauthorized)
+			w.Header().Set("Content-Language", a.Lang())
+			http.Error(w, a.T("error.access"), http.StatusUnauthorized)
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("X-Quickdocscan") != "1" {

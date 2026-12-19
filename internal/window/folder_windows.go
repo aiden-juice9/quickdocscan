@@ -53,10 +53,11 @@ func comCall(obj unsafe.Pointer, index int, args ...uintptr) bool {
 	return int32(hr) >= 0
 }
 
-// pickFolder zeigt den Ordnerdialog über dem Fenster owner. start ist der
-// Ordner, in dem der Dialog beginnt. ok ist false, wenn der Nutzer
-// abbricht.
-func pickFolder(owner uintptr, start string) (path string, ok bool) {
+// pickFolder shows the folder dialog above the window owner. start is the
+// folder the dialog opens in. title and okLabel are the texts of the
+// dialog and of its button; if empty, the texts of Windows stay. ok is
+// false when the user cancels.
+func pickFolder(owner uintptr, start, title, okLabel string) (path string, ok bool) {
 	var dialog unsafe.Pointer
 	hr, _, _ := procCoCreateInstance.Call(
 		uintptr(unsafe.Pointer(&clsidFileOpenDialog)), 0, clsctxInprocServer,
@@ -69,8 +70,12 @@ func pickFolder(owner uintptr, start string) (path string, ok bool) {
 	var options uint32
 	comCall(dialog, dialogGetOptions, uintptr(unsafe.Pointer(&options)))
 	comCall(dialog, dialogSetOptions, uintptr(options|fosPickFolders|fosForceFileSystem|fosPathMustExist))
-	comCall(dialog, dialogSetTitle, uintptr(unsafe.Pointer(utf16("Zielordner für die Scans"))))
-	comCall(dialog, dialogSetOkLabel, uintptr(unsafe.Pointer(utf16("Ordner wählen"))))
+	if title != "" {
+		comCall(dialog, dialogSetTitle, uintptr(unsafe.Pointer(utf16(title))))
+	}
+	if okLabel != "" {
+		comCall(dialog, dialogSetOkLabel, uintptr(unsafe.Pointer(utf16(okLabel))))
+	}
 
 	if start != "" {
 		var item unsafe.Pointer
