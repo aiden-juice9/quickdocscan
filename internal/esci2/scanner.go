@@ -33,18 +33,18 @@ type DeviceError struct {
 
 func (e *DeviceError) Error() string {
 	text := map[string]string{
-		"PE":   "kein Papier im Einzug",
-		"PJ":   "Papierstau",
-		"OPN":  "Abdeckung offen",
-		"DFED": "Doppeleinzug erkannt",
-		"DTCL": "Glas verschmutzt",
-		"LOCK": "Transportsicherung aktiv",
-		"ERR":  "Gerätefehler",
+		"PE":   "feeder is empty",
+		"PJ":   "paper jam",
+		"OPN":  "cover is open",
+		"DFED": "double feed detected",
+		"DTCL": "glass is dirty",
+		"LOCK": "transport lock is engaged",
+		"ERR":  "device error",
 	}[e.Cause]
 	if text == "" {
-		text = "Fehler " + e.Cause
+		text = "error " + e.Cause
 	}
-	return fmt.Sprintf("Scanner: %s (%s)", text, e.Part)
+	return fmt.Sprintf("scanner: %s (%s)", text, e.Part)
 }
 
 // IsPaperEmpty reports whether the feeder is empty.
