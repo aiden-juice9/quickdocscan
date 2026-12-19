@@ -16,6 +16,9 @@ type Config struct {
 	Listen           string `toml:"listen" json:"listen"`
 	ShowWindowOnScan bool   `toml:"show_window_on_scan" json:"showWindowOnScan"`
 	KeepDays         int    `toml:"keep_days" json:"keepDays"`
+	// KeepWindowLoaded lädt das Fenster beim Start des Dienstes
+	// unsichtbar vor und behält es nach dem Schließen im Speicher.
+	KeepWindowLoaded bool `toml:"keep_window_loaded" json:"keepWindowLoaded"`
 
 	Scan   ScanConfig   `toml:"scan" json:"scan"`
 	Pages  PagesConfig  `toml:"pages" json:"pages"`
@@ -66,6 +69,7 @@ func DefaultConfig() Config {
 		NamePattern:      "img{DD}{MM}{YYYY}_{NNNN}",
 		Listen:           "127.0.0.1:47410",
 		ShowWindowOnScan: true,
+		KeepWindowLoaded: true,
 		KeepDays:         14,
 		Scan: ScanConfig{
 			DPI: 300, Color: "color", Duplex: true, JPEGQuality: 90,

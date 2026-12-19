@@ -5,7 +5,18 @@ package window
 
 import "errors"
 
+// Options steuert, wie das Fenster startet.
+type Options struct {
+	Instance   string
+	Hidden     bool
+	KeepLoaded bool
+	Background uint32
+}
+
+// Show findet unter Linux nie ein Fenster.
+func Show(instance string) bool { return false }
+
 // Open gibt es nur unter Windows. Unter Linux läuft die Oberfläche im Browser.
-func Open(url, dataDir string) error {
+func Open(url, dataDir string, o Options) error {
 	return errors.New("kein eigenes Fenster auf diesem System: " + url + " im Browser öffnen")
 }

@@ -5,62 +5,117 @@
 // Das Fenster hat keine Titelleiste von Windows. Die Kopfzeile der Seite
 // übernimmt deren Aufgaben: Sie verschiebt das Fenster und trägt die
 // Knöpfe zum Minimieren, Maximieren und Schließen (web/window.js).
+//
+// Damit das Fenster ohne Wartezeit erscheint, lässt es sich unsichtbar
+// vorladen (Options.Hidden) und bleibt nach dem Schließen geladen
+// (Options.KeepLoaded). Ein zweiter Aufruf blendet es dann nur ein.
 package window
 
 import (
 	"errors"
 	"runtime"
+	"strings"
 	"time"
 	"unsafe"
 
-	webview2 "github.com/jchv/go-webview2"
+	"github.com/jchv/go-webview2/pkg/edge"
 	"golang.org/x/sys/windows"
 )
 
 const title = "Quick Document Scan"
 
+// Options steuert, wie das Fenster startet.
+type Options struct {
+	// Instance unterscheidet mehrere Dienste auf einem Rechner, zum
+	// Beispiel die Adresse, auf der der Dienst lauscht.
+	Instance string
+	// Hidden lädt das Fenster, ohne es zu zeigen.
+	Hidden bool
+	// KeepLoaded versteckt das Fenster beim Schließen, statt es zu
+	// beenden. Das nächste Öffnen dauert dann keine Ladezeit.
+	KeepLoaded bool
+	// Background ist die Farbe des leeren Fensters (0xRRGGBB), bis die
+	// Seite gezeichnet ist.
+	Background uint32
+}
+
 var (
-	user32              = windows.NewLazySystemDLL("user32.dll")
-	procFindWindow      = user32.NewProc("FindWindowW")
-	procSetForeground   = user32.NewProc("SetForegroundWindow")
-	procShowWindow      = user32.NewProc("ShowWindow")
-	procIsIconic        = user32.NewProc("IsIconic")
-	procIsZoomed        = user32.NewProc("IsZoomed")
-	procSetWindowLong   = user32.NewProc("SetWindowLongPtrW")
-	procCallWindowProc  = user32.NewProc("CallWindowProcW")
-	procSetWindowPos    = user32.NewProc("SetWindowPos")
-	procPostMessage     = user32.NewProc("PostMessageW")
-	procReleaseCapture  = user32.NewProc("ReleaseCapture")
-	procGetForeground   = user32.NewProc("GetForegroundWindow")
-	procGetCursorPos    = user32.NewProc("GetCursorPos")
-	procGetDblClickTime = user32.NewProc("GetDoubleClickTime")
-	procGetDpiForWindow = user32.NewProc("GetDpiForWindow")
-	procMetricsForDpi   = user32.NewProc("GetSystemMetricsForDpi")
+	user32   = windows.NewLazySystemDLL("user32.dll")
+	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
+	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+
+	procFindWindow       = user32.NewProc("FindWindowW")
+	procSetForeground    = user32.NewProc("SetForegroundWindow")
+	procAllowForeground  = user32.NewProc("AllowSetForegroundWindow")
+	procShowWindow       = user32.NewProc("ShowWindow")
+	procUpdateWindow     = user32.NewProc("UpdateWindow")
+	procIsIconic         = user32.NewProc("IsIconic")
+	procIsZoomed         = user32.NewProc("IsZoomed")
+	procIsWindowVisible  = user32.NewProc("IsWindowVisible")
+	procRegisterClass    = user32.NewProc("RegisterClassExW")
+	procCreateWindow     = user32.NewProc("CreateWindowExW")
+	procDestroyWindow    = user32.NewProc("DestroyWindow")
+	procSetWindowPos     = user32.NewProc("SetWindowPos")
+	procDefWindowProc    = user32.NewProc("DefWindowProcW")
+	procPostMessage      = user32.NewProc("PostMessageW")
+	procPostQuitMessage  = user32.NewProc("PostQuitMessage")
+	procGetMessage       = user32.NewProc("GetMessageW")
+	procTranslateMessage = user32.NewProc("TranslateMessage")
+	procDispatchMessage  = user32.NewProc("DispatchMessageW")
+	procRegisterMessage  = user32.NewProc("RegisterWindowMessageW")
+	procReleaseCapture   = user32.NewProc("ReleaseCapture")
+	procSetFocus         = user32.NewProc("SetFocus")
+	procGetForeground    = user32.NewProc("GetForegroundWindow")
+	procGetCursorPos     = user32.NewProc("GetCursorPos")
+	procGetDblClickTime  = user32.NewProc("GetDoubleClickTime")
+	procGetDpiForWindow  = user32.NewProc("GetDpiForWindow")
+	procGetDpiForSystem  = user32.NewProc("GetDpiForSystem")
+	procMetricsForDpi    = user32.NewProc("GetSystemMetricsForDpi")
+	procSetDpiAwareness  = user32.NewProc("SetProcessDpiAwarenessContext")
+	procSystemParameters = user32.NewProc("SystemParametersInfoW")
+	procLoadCursor       = user32.NewProc("LoadCursorW")
+	procLoadIcon         = user32.NewProc("LoadIconW")
+	procCreateSolidBrush = gdi32.NewProc("CreateSolidBrush")
+	procGetModuleHandle  = kernel32.NewProc("GetModuleHandleW")
 )
 
 const (
+	wmDestroy       = 0x0002
+	wmMove          = 0x0003
 	wmSize          = 0x0005
 	wmActivate      = 0x0006
 	wmClose         = 0x0010
+	wmGetMinMaxInfo = 0x0024
 	wmNCCalcSize    = 0x0083
 	wmNCLButtonDown = 0x00A1
+	wmMoving        = 0x0216
+
+	wsOverlappedWindow = 0x00CF0000
 
 	htCaption = 2
 	htTop     = 12
 
+	swHide     = 0
+	swShow     = 5
 	swMaximize = 3
 	swMinimize = 6
 	swRestore  = 9
 
-	smCXSizeFrame     = 32
-	smCYSizeFrame     = 33
-	smCXPaddedBorder  = 92
-	swpFrameChanged   = 0x0020
-	swpNoMoveSizeZ    = 0x0001 | 0x0002 | 0x0004
-	gwlpWndProc       = ^uintptr(3) // -4
-	sizeMaximized     = 2
+	swpFrameChanged = 0x0020
+	swpNoMoveSizeZ  = 0x0001 | 0x0002 | 0x0004 | 0x0010 // Größe, Lage, Reihenfolge, Aktivierung bleiben
+
+	smCYSizeFrame    = 33
+	smCXPaddedBorder = 92
+	spiGetWorkArea   = 0x0030
+	idcArrow         = 32512
+	idiApplication   = 32512
+
 	dragSlopPixels    = 4
 	defaultDblClickMS = 500
+	baseWidth         = 1240
+	baseHeight        = 860
+	minWidth          = 760
+	minHeight         = 520
 )
 
 // ErrNoRuntime heißt: Die WebView2-Laufzeit fehlt.
@@ -69,75 +124,197 @@ var ErrNoRuntime = errors.New("window: WebView2-Laufzeit nicht gefunden")
 type rect struct{ Left, Top, Right, Bottom int32 }
 type point struct{ X, Y int32 }
 
+type minMaxInfo struct {
+	Reserved, MaxSize, MaxPosition, MinTrackSize, MaxTrackSize point
+}
+
+type wndClassEx struct {
+	Size       uint32
+	Style      uint32
+	WndProc    uintptr
+	ClsExtra   int32
+	WndExtra   int32
+	Instance   uintptr
+	Icon       uintptr
+	Cursor     uintptr
+	Background uintptr
+	MenuName   *uint16
+	ClassName  *uint16
+	IconSm     uintptr
+}
+
+type message struct {
+	Hwnd    uintptr
+	Message uint32
+	WParam  uintptr
+	LParam  uintptr
+	Time    uint32
+	Pt      point
+}
+
 // Zustand des einen Fensters. Alles läuft auf dem Fenster-Thread.
 var (
-	view     webview2.WebView
-	hwnd     uintptr
-	oldProc  uintptr
-	lastDown time.Time
-	lastPos  point
+	browser    *edge.Chromium
+	hwnd       uintptr
+	keepLoaded bool
+	msgShow    uint32
+	lastDown   time.Time
+	lastPos    point
 )
 
-// Open zeigt url in einem Fenster und kehrt zurück, wenn es geschlossen
-// wird. Läuft schon ein Fenster, holt es dieses nach vorn.
-func Open(url, dataDir string) error {
-	name, _ := windows.UTF16PtrFromString("Local\\quickdocscan-fenster")
-	mutex, err := windows.CreateMutex(nil, false, name)
-	if err == windows.ERROR_ALREADY_EXISTS {
-		t, _ := windows.UTF16PtrFromString(title)
-		if h, _, _ := procFindWindow.Call(0, uintptr(unsafe.Pointer(t))); h != 0 {
-			if iconic, _, _ := procIsIconic.Call(h); iconic != 0 {
-				procShowWindow.Call(h, swRestore)
-			}
-			procSetForeground.Call(h)
+func utf16(s string) *uint16 { p, _ := windows.UTF16PtrFromString(s); return p }
+
+// className ist je Dienst eindeutig, damit ein zweiter Aufruf das
+// richtige Fenster findet.
+func className(instance string) string {
+	clean := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+			return r
 		}
-		return nil
+		return '-'
+	}, instance)
+	return "quickdocscan-" + clean
+}
+
+// Show blendet das laufende Fenster eines Dienstes ein. Es meldet, ob es
+// eins gefunden hat.
+func Show(instance string) bool {
+	h, _, _ := procFindWindow.Call(uintptr(unsafe.Pointer(utf16(className(instance)))), 0)
+	if h == 0 {
+		return false
+	}
+	msgID, _, _ := procRegisterMessage.Call(uintptr(unsafe.Pointer(utf16("quickdocscan-zeigen"))))
+	// Das Fenster holt sich selbst nach vorn. Windows erlaubt das nur,
+	// wenn der Aufrufer es freigibt.
+	procAllowForeground.Call(^uintptr(0))
+	procPostMessage.Call(h, msgID, 0, 0)
+	return true
+}
+
+// Open zeigt url in einem Fenster und kehrt zurück, wenn es beendet
+// wird. Läuft schon ein Fenster für diesen Dienst, blendet der Aufruf es
+// ein und kehrt sofort zurück.
+func Open(url, dataDir string, o Options) error {
+	class := className(o.Instance)
+	msgID, _, _ := procRegisterMessage.Call(uintptr(unsafe.Pointer(utf16("quickdocscan-zeigen"))))
+	msgShow = uint32(msgID)
+
+	mutex, err := windows.CreateMutex(nil, false, utf16("Local\\"+class))
+	if err == windows.ERROR_ALREADY_EXISTS {
+		if o.Hidden {
+			return nil
+		}
+		for try := 0; try < 50; try++ {
+			if Show(o.Instance) {
+				return nil
+			}
+			time.Sleep(100 * time.Millisecond) // das andere Fenster startet gerade
+		}
+		return errors.New("window: laufendes Fenster nicht gefunden")
 	}
 	if mutex != 0 {
 		defer windows.CloseHandle(mutex)
 	}
 
 	runtime.LockOSThread()
-	w := webview2.NewWithOptions(webview2.WebViewOptions{
-		DataPath:  dataDir,
-		AutoFocus: true,
-		WindowOptions: webview2.WindowOptions{
-			Title: title, Width: 1240, Height: 860, Center: true,
-		},
-	})
-	if w == nil {
+	keepLoaded = o.KeepLoaded
+	procSetDpiAwareness.Call(^uintptr(3)) // PER_MONITOR_AWARE_V2
+
+	instance, _, _ := procGetModuleHandle.Call(0)
+	cursor, _, _ := procLoadCursor.Call(0, idcArrow)
+	icon, _, _ := procLoadIcon.Call(0, idiApplication)
+	// COLORREF ist 0x00BBGGRR.
+	bg := o.Background
+	brush, _, _ := procCreateSolidBrush.Call(uintptr(bg>>16&0xFF | bg&0xFF00 | bg&0xFF<<16))
+	wc := wndClassEx{
+		WndProc: windows.NewCallback(wndProc), Instance: instance,
+		Icon: icon, IconSm: icon, Cursor: cursor, Background: brush,
+		ClassName: utf16(class),
+	}
+	wc.Size = uint32(unsafe.Sizeof(wc))
+	procRegisterClass.Call(uintptr(unsafe.Pointer(&wc)))
+
+	// Mittig in den Arbeitsbereich des Hauptbildschirms, nie größer als
+	// dieser.
+	dpi, _, _ := procGetDpiForSystem.Call()
+	if dpi == 0 {
+		dpi = 96
+	}
+	work := rect{0, 0, 1280, 720}
+	procSystemParameters.Call(spiGetWorkArea, 0, uintptr(unsafe.Pointer(&work)), 0)
+	width := min(int32(baseWidth*dpi/96), work.Right-work.Left)
+	height := min(int32(baseHeight*dpi/96), work.Bottom-work.Top)
+	x := work.Left + (work.Right-work.Left-width)/2
+	y := work.Top + (work.Bottom-work.Top-height)/2
+
+	hwnd, _, _ = procCreateWindow.Call(0,
+		uintptr(unsafe.Pointer(utf16(class))), uintptr(unsafe.Pointer(utf16(title))),
+		wsOverlappedWindow, uintptr(x), uintptr(y), uintptr(width), uintptr(height),
+		0, 0, instance, 0)
+	if hwnd == 0 {
+		return errors.New("window: Fenster lässt sich nicht anlegen")
+	}
+	// Den Rahmen neu berechnen lassen, jetzt ohne Titelleiste.
+	procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, swpFrameChanged|swpNoMoveSizeZ)
+	if !o.Hidden {
+		// Sofort zeigen: Die leere Fläche hat schon die Farbe der Seite.
+		procShowWindow.Call(hwnd, swShow)
+		procUpdateWindow.Call(hwnd)
+		procSetForeground.Call(hwnd)
+	}
+
+	b := edge.NewChromium()
+	b.DataPath = dataDir
+	b.MessageCallback = onMessage
+	b.NavigationCompletedCallback = func(*edge.ICoreWebView2, *edge.ICoreWebView2NavigationCompletedEventArgs) {
+		pushState()
+	}
+	if !b.Embed(hwnd) {
+		procDestroyWindow.Call(hwnd)
 		return ErrNoRuntime
 	}
-	defer w.Destroy()
-	view, hwnd = w, uintptr(w.Window())
+	browser = b
+	if s, err := b.GetSettings(); err == nil {
+		s.PutAreDefaultContextMenusEnabled(false)
+		s.PutAreDevToolsEnabled(false)
+		s.PutIsStatusBarEnabled(false)
+		s.PutIsZoomControlEnabled(false)
+	}
+	if c2 := b.GetController().GetICoreWebView2Controller2(); c2 != nil {
+		c2.PutDefaultBackgroundColor(edge.COREWEBVIEW2_COLOR{A: 255, R: uint8(bg >> 16), G: uint8(bg >> 8), B: uint8(bg)})
+	}
+	// Die Seite erkennt das Fenster an dieser Funktion.
+	b.Init(`window.winAction = (name) => window.chrome.webview.postMessage("win:" + name);`)
+	b.Resize()
+	if o.Hidden {
+		b.Hide()
+	} else {
+		b.Focus()
+	}
+	b.Navigate(url)
 
-	// Die Seite ruft diese Funktionen aus web/window.js auf.
-	w.Bind("winAction", action)
-	w.Bind("winState", state)
-
-	// Eigene Fensterprozedur vor die der Bibliothek setzen und Windows
-	// den Rahmen neu berechnen lassen.
-	oldProc, _, _ = procSetWindowLong.Call(hwnd, gwlpWndProc, windows.NewCallback(wndProc))
-	procSetWindowPos.Call(hwnd, 0, 0, 0, 0, 0, swpFrameChanged|swpNoMoveSizeZ)
-
-	w.SetSize(760, 520, webview2.HintMin)
-	w.Navigate(url)
-	w.Run()
-	return nil
+	var msg message
+	for {
+		r, _, _ := procGetMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
+		if int32(r) <= 0 {
+			return nil
+		}
+		procTranslateMessage.Call(uintptr(unsafe.Pointer(&msg)))
+		procDispatchMessage.Call(uintptr(unsafe.Pointer(&msg)))
+	}
 }
 
 func wndProc(h, msg, wparam, lparam uintptr) uintptr {
-	switch msg {
+	switch uint32(msg) {
 	case wmNCCalcSize:
-		if wparam == 0 {
-			break
-		}
+		// lparam zeigt in beiden Spielarten der Nachricht zuerst auf
+		// das Rechteck des Fensters.
 		// Windows rechnet links, rechts und unten den unsichtbaren
 		// Rand zum Größenziehen ab. Oben bleibt nichts stehen: Die
 		// Seite reicht bis an die Fensterkante.
 		r := (*rect)(pointer(lparam))
 		top := r.Top
-		procCallWindowProc.Call(oldProc, h, msg, wparam, lparam)
+		procDefWindowProc.Call(h, msg, wparam, lparam)
 		r.Top = top
 		if zoomed, _, _ := procIsZoomed.Call(h); zoomed != 0 {
 			// Ein maximiertes Fenster ragt um die Rahmenbreite über
@@ -145,50 +322,105 @@ func wndProc(h, msg, wparam, lparam uintptr) uintptr {
 			r.Top += frameHeight(h)
 		}
 		return 0
-	case wmSize, wmActivate:
-		ret, _, _ := procCallWindowProc.Call(oldProc, h, msg, wparam, lparam)
-		pushState()
-		return ret
+	case wmSize:
+		if browser != nil {
+			browser.Resize()
+			pushState()
+		}
+		return 0
+	case wmMove, wmMoving:
+		if browser != nil {
+			browser.NotifyParentWindowPositionChanged()
+		}
+	case wmActivate:
+		if browser != nil {
+			if wparam&0xFFFF != 0 {
+				browser.Focus()
+			}
+			pushState()
+		}
+	case wmNCLButtonDown:
+		procSetFocus.Call(h)
+	case wmGetMinMaxInfo:
+		dpi := windowDPI(h)
+		m := (*minMaxInfo)(pointer(lparam))
+		m.MinTrackSize = point{int32(minWidth * dpi / 96), int32(minHeight * dpi / 96)}
+		return 0
+	case wmClose:
+		if keepLoaded {
+			hide()
+		} else {
+			procDestroyWindow.Call(h)
+		}
+		return 0
+	case wmDestroy:
+		procPostQuitMessage.Call(0)
+		return 0
+	case msgShow:
+		show()
+		return 0
 	}
-	ret, _, _ := procCallWindowProc.Call(oldProc, h, msg, wparam, lparam)
+	ret, _, _ := procDefWindowProc.Call(h, msg, wparam, lparam)
 	return ret
+}
+
+func show() {
+	if browser != nil {
+		browser.Show()
+	}
+	if iconic, _, _ := procIsIconic.Call(hwnd); iconic != 0 {
+		procShowWindow.Call(hwnd, swRestore)
+	} else {
+		procShowWindow.Call(hwnd, swShow)
+	}
+	procSetForeground.Call(hwnd)
+	if browser != nil {
+		browser.Focus()
+	}
+}
+
+func hide() {
+	procShowWindow.Call(hwnd, swHide)
+	if browser != nil {
+		browser.Hide() // die Seite zeichnet nicht mehr
+	}
 }
 
 // pointer macht aus einem Zeiger, den Windows als Zahl übergibt, wieder
 // einen Zeiger.
 func pointer(p uintptr) unsafe.Pointer { return *(*unsafe.Pointer)(unsafe.Pointer(&p)) }
 
-func frameHeight(h uintptr) int32 {
+func windowDPI(h uintptr) uintptr {
 	dpi, _, _ := procGetDpiForWindow.Call(h)
 	if dpi == 0 {
 		dpi = 96
 	}
+	return dpi
+}
+
+func frameHeight(h uintptr) int32 {
+	dpi := windowDPI(h)
 	frame, _, _ := procMetricsForDpi.Call(smCYSizeFrame, dpi)
 	pad, _, _ := procMetricsForDpi.Call(smCXPaddedBorder, dpi)
 	return int32(frame + pad)
 }
 
-func state() map[string]bool {
-	zoomed, _, _ := procIsZoomed.Call(hwnd)
-	fg, _, _ := procGetForeground.Call()
-	return map[string]bool{"maximized": zoomed != 0, "active": fg == hwnd}
-}
-
+// pushState meldet der Seite, ob das Fenster maximiert und aktiv ist.
 func pushState() {
-	if view == nil {
+	if browser == nil {
 		return
 	}
-	s := state()
-	js := "window.__winState&&window.__winState({maximized:false,active:false})"
-	switch {
-	case s["maximized"] && s["active"]:
-		js = "window.__winState&&window.__winState({maximized:true,active:true})"
-	case s["maximized"]:
-		js = "window.__winState&&window.__winState({maximized:true,active:false})"
-	case s["active"]:
-		js = "window.__winState&&window.__winState({maximized:false,active:true})"
+	zoomed, _, _ := procIsZoomed.Call(hwnd)
+	fg, _, _ := procGetForeground.Call()
+	js := "window.__winState&&window.__winState({maximized:" + boolJS(zoomed != 0) + ",active:" + boolJS(fg == hwnd) + "})"
+	browser.Eval(js)
+}
+
+func boolJS(b bool) string {
+	if b {
+		return "true"
 	}
-	view.Eval(js)
+	return "false"
 }
 
 func toggleMaximize() {
@@ -199,8 +431,12 @@ func toggleMaximize() {
 	}
 }
 
-// action führt einen Fensterbefehl der Seite aus.
-func action(name string) {
+// onMessage führt einen Fensterbefehl der Seite aus.
+func onMessage(msg string) {
+	name, ok := strings.CutPrefix(msg, "win:")
+	if !ok {
+		return
+	}
 	switch name {
 	case "min":
 		procShowWindow.Call(hwnd, swMinimize)
@@ -208,6 +444,8 @@ func action(name string) {
 		toggleMaximize()
 	case "close":
 		procPostMessage.Call(hwnd, wmClose, 0, 0)
+	case "quit":
+		procDestroyWindow.Call(hwnd)
 	case "drag":
 		// Zwei Drücke kurz nacheinander an derselben Stelle sind ein
 		// Doppelklick. Das Verschieben schluckt das zweite Loslassen,

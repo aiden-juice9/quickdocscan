@@ -38,6 +38,7 @@ type options struct {
 	sim      bool
 	trace    bool
 	noWindow bool
+	hidden   bool
 }
 
 func parse(name string, args []string) options {
@@ -47,6 +48,7 @@ func parse(name string, args []string) options {
 	fs.BoolVar(&o.sim, "sim", false, "nachgebauten Scanner statt des echten Geräts benutzen")
 	fs.BoolVar(&o.trace, "trace", false, "jede Protokollnachricht ins Protokoll schreiben")
 	fs.BoolVar(&o.noWindow, "no-window", false, "bei einem Scan kein Fenster öffnen")
+	fs.BoolVar(&o.hidden, "hidden", false, "Fenster laden, aber noch nicht zeigen")
 	fs.Parse(args)
 	return o
 }
@@ -119,7 +121,13 @@ func runDaemon(o options) error {
 	}
 
 	// Der Port ist zugleich die Sperre gegen einen zweiten Dienst.
+	// Nach einem Neustart gibt Windows den Port manchmal erst nach einem
+	// Augenblick frei, deshalb ein paar Versuche.
 	ln, err := net.Listen("tcp", cfg.Listen)
+	for try := 0; err != nil && try < 10; try++ {
+		time.Sleep(300 * time.Millisecond)
+		ln, err = net.Listen("tcp", cfg.Listen)
+	}
 	if err != nil {
 		return fmt.Errorf("%s ist belegt, vermutlich läuft der Dienst schon: %w", cfg.Listen, err)
 	}
@@ -151,6 +159,11 @@ func runDaemon(o options) error {
 	a.TracePackets = o.trace
 	if !o.noWindow {
 		a.ShowWindow = func() {
+			// Das vorgeladene Fenster einblenden kostet keinen
+			// Programmstart.
+			if window.Show(cfg.Listen) {
+				return
+			}
 			if err := spawn(append([]string{"ui"}, o.passthrough()...)...); err != nil {
 				logger.Printf("Fenster nicht geöffnet: %v", err)
 			}
@@ -167,6 +180,13 @@ func runDaemon(o options) error {
 			logger.Printf("HTTP-Server: %v", err)
 		}
 	}()
+	// Das Fenster unsichtbar vorladen. Beim ersten Scan oder Klick ist
+	// es dann sofort da.
+	if !o.noWindow && cfg.KeepWindowLoaded {
+		if err := spawn(append([]string{"ui", "-hidden"}, o.passthrough()...)...); err != nil {
+			logger.Printf("Fenster nicht vorgeladen: %v", err)
+		}
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -204,6 +224,10 @@ func check(addr, token string) (answered, genuine bool) {
 	want := app.PingProof(token, nonce)
 	return true, res.StatusCode == http.StatusOK && hmac.Equal(body, []byte(want))
 }
+
+// windowBackground ist die Farbe des Fensters, bevor die Seite gezeichnet
+// ist. Sie muss zur Kopfzeile in web/style.css passen.
+const windowBackground = 0xFFFDF8
 
 func runUI(o options) error {
 	dirs, err := o.dirs()
@@ -243,10 +267,15 @@ func runUI(o options) error {
 	// Erst nach bestandener Prüfung geht das Token an den Port. Das
 	// Fenster übergibt es einmal und bekommt dafür ein Cookie.
 	url := "http://" + cfg.Listen + "/?t=" + token
-	err = window.Open(url, filepath.Join(dirs.Data, "webview"))
-	if err != nil {
+	err = window.Open(url, filepath.Join(dirs.Data, "webview"), window.Options{
+		Instance:   cfg.Listen,
+		Hidden:     o.hidden,
+		KeepLoaded: cfg.KeepWindowLoaded,
+		Background: windowBackground,
+	})
+	if err != nil && !o.hidden {
 		// Ohne WebView2 tut es der Standardbrowser.
 		return openURL(url)
 	}
-	return nil
+	return err
 }

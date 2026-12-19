@@ -1,7 +1,8 @@
 // Fensterfunktionen für das randlose App-Fenster.
 //
-// Im eigenen Fenster stellt das Programm winAction und winState bereit.
-// Im Browser fehlen beide, dann tut diese Datei nichts.
+// Im eigenen Fenster stellt das Programm winAction bereit und meldet
+// seinen Zustand über __winState. Im Browser fehlt winAction, dann tut
+// diese Datei nichts.
 //
 // Vertrag mit dem Markup:
 //   [data-drag]           Fläche, an der man das Fenster verschiebt
@@ -28,7 +29,6 @@
     root.classList.toggle("win-inactive", !s.active);
     edge.style.display = s.maximized ? "none" : "";
   };
-  window.winState().then(window.__winState);
 
   const blocked = "button, input, select, textarea, a, [data-nodrag]";
   document.addEventListener("mousedown", (e) => {
