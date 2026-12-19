@@ -232,3 +232,59 @@ func TestFixJPEGHeight(t *testing.T) {
 		t.Fatalf("gekürztes JPEG nicht lesbar: %v", err)
 	}
 }
+
+// Nach dem letzten Blatt meldet der DS-410 eine Weile „beschäftigt“,
+// auch auf FIN. Die Sitzung muss trotzdem sauber enden und der nächste
+// Scan muss sofort gehen.
+func TestBusyAfterScan(t *testing.T) {
+	dev := sim.New()
+	dev.BusyAfterScan = 700 * time.Millisecond
+	sc := esci2.New(dev)
+	for round := 1; round <= 2; round++ {
+		dev.Load(sim.Sheet{Front: sim.BlankPage(75)})
+		if err := sc.Lock(); err != nil {
+			t.Fatalf("Runde %d: Lock: %v", round, err)
+		}
+		info, err := sc.Info()
+		if err != nil {
+			t.Fatalf("Runde %d: INFO: %v", round, err)
+		}
+		caps, _ := sc.Capabilities()
+		pages := 0
+		p := esci2.Params{Duplex: true, Mode: esci2.Color, DPI: 75, JPEGQuality: 80, WidthMM: 210, HeightMM: 297}
+		if _, err := sc.Scan(context.Background(), p, info, caps, func(esci2.Page) { pages++ }); err != nil {
+			t.Fatalf("Runde %d: Scan: %v", round, err)
+		}
+		if pages != 2 {
+			t.Errorf("Runde %d: %d Seiten", round, pages)
+		}
+		if err := sc.Unlock(); err != nil {
+			t.Fatalf("Runde %d: FIN direkt nach dem Scan: %v", round, err)
+		}
+	}
+}
+
+// Eine Sitzung, die nicht beendet wurde: Das Gerät steckt noch im
+// ESC/I-2-Modus und hat schon ein halbes FS X geschluckt. Ein neuer
+// Scanner muss sich davon erholen.
+func TestLockRecoversStaleSession(t *testing.T) {
+	dev := sim.New()
+	old := esci2.New(dev)
+	if err := old.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	// Die alte Sitzung bleibt offen, dazu liegen verirrte Bytes an.
+	dev.Write([]byte{0x1C, 'X'})
+	dev.Write([]byte{0x1C, 'X'})
+
+	sc := esci2.New(dev)
+	if err := sc.Lock(); err != nil {
+		t.Fatalf("Lock nach verwaister Sitzung: %v", err)
+	}
+	if _, err := sc.Info(); err != nil {
+		t.Fatalf("INFO nach dem Neuaufsetzen: %v", err)
+	}
+	if err := sc.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+}

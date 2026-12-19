@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -49,7 +50,19 @@ type Device struct {
 
 	// LastParams ist der zuletzt empfangene Parameterblock.
 	LastParams []byte
+
+	// BusyAfterScan: So lange meldet das Gerät nach dem letzten Blatt
+	// „beschäftigt“ und führt keinen Befehl aus, auch FIN nicht. Der
+	// echte DS-410 tut das, während er das Blatt auswirft.
+	BusyAfterScan time.Duration
+	busyUntil     time.Time
+
+	stray []byte // Bytes im ESC/I-2-Modus, die noch keinen Befehlskopf ergeben
 }
+
+// skipPayload markiert einen Parameterblock, den das Gerät verwirft, weil
+// es den Befehl dazu abgelehnt hat.
+const skipPayload = "\x00skip"
 
 type chunk struct {
 	header string
@@ -140,28 +153,47 @@ func (d *Device) Write(p []byte) error {
 	if d.pendingCmd != "" {
 		cmd := d.pendingCmd
 		d.pendingCmd = ""
-		d.handle(cmd, p)
-		return nil
-	}
-	if len(p) == 2 && p[0] == 0x1C {
-		if p[1] == 'X' {
-			d.locked = true
-			d.push([]byte{0x06})
-		} else {
-			d.push([]byte{0x15})
+		if cmd != skipPayload {
+			d.handle(cmd, p)
 		}
 		return nil
 	}
-	if len(p) != 12 || p[4] != 'x' {
-		return fmt.Errorf("sim: unerwartete Nachricht %q", p)
+	if !d.locked {
+		if len(p) == 2 && p[0] == 0x1C {
+			if p[1] == 'X' {
+				d.locked = true
+				d.push([]byte{0x06})
+			} else {
+				d.push([]byte{0x15})
+			}
+		}
+		// Auf alles andere antwortet das Gerät außerhalb des
+		// ESC/I-2-Modus nicht.
+		return nil
+	}
+	// Im ESC/I-2-Modus liest das Gerät stur Köpfe von 12 Byte. Was kein
+	// Befehl ist, sammelt es, bis 12 Byte beisammen sind, und antwortet
+	// dann mit UNKN. So verhält sich der echte DS-410, wenn mitten in
+	// einer Sitzung noch einmal FS X kommt.
+	if len(d.stray) > 0 || len(p) != 12 || p[4] != 'x' {
+		d.stray = append(d.stray, p...)
+		for len(d.stray) >= 12 {
+			d.stray = d.stray[12:]
+			d.push(reply("UNKN", d.busyToken(), 0))
+		}
+		return nil
 	}
 	cmd := string(p[:4])
 	n, err := strconv.ParseUint(string(p[5:12]), 16, 32)
 	if err != nil {
-		return fmt.Errorf("sim: Länge in %q nicht lesbar", p)
+		d.push(reply("UNKN", d.busyToken(), 0))
+		return nil
 	}
-	if !d.locked {
-		// Außerhalb des ESC/I-2-Modus antwortet das Gerät nicht.
+	if cmd != "IMG " && time.Now().Before(d.busyUntil) {
+		d.push(reply(cmd, "#nrdBUSY", 0))
+		if n > 0 {
+			d.pendingCmd = skipPayload
+		}
 		return nil
 	}
 	if n > 0 {
@@ -170,6 +202,13 @@ func (d *Device) Write(p []byte) error {
 	}
 	d.handle(cmd, nil)
 	return nil
+}
+
+func (d *Device) busyToken() string {
+	if time.Now().Before(d.busyUntil) {
+		return "#nrdBUSY"
+	}
+	return ""
 }
 
 func (d *Device) handle(cmd string, payload []byte) {
@@ -296,6 +335,7 @@ func (d *Device) image() {
 	if len(d.chunks) == 0 {
 		if len(d.feeder) == 0 {
 			d.scanning = false
+			d.busyUntil = time.Now().Add(d.BusyAfterScan)
 			d.replyData("IMG ", "#errADF PE  ", nil)
 			return
 		}
@@ -307,6 +347,9 @@ func (d *Device) image() {
 		d.mu.Unlock()
 		time.Sleep(c.delay)
 		d.mu.Lock()
+	}
+	if strings.Contains(c.header, "#lftd000") {
+		d.busyUntil = time.Now().Add(d.BusyAfterScan)
 	}
 	d.replyData("IMG ", c.header, c.data)
 }

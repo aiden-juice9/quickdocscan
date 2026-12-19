@@ -71,10 +71,14 @@ type Scanner struct {
 	Trace func(dir string, data []byte)
 
 	IOTimeout time.Duration
+	// BusyTimeout: So lange wiederholt der Scanner einen Befehl, auf den
+	// das Gerät mit „beschäftigt“ antwortet. Nach einem Scan wirft der
+	// DS-410 noch das Blatt aus und nimmt so lange nichts an.
+	BusyTimeout time.Duration
 }
 
 func New(t Transport) *Scanner {
-	return &Scanner{t: t, IOTimeout: 30 * time.Second}
+	return &Scanner{t: t, IOTimeout: 30 * time.Second, BusyTimeout: 60 * time.Second}
 }
 
 func (s *Scanner) Transport() Transport { return s.t }
@@ -107,14 +111,31 @@ func (s *Scanner) readFull(n int, timeout time.Duration) ([]byte, error) {
 }
 
 // Lock schaltet das Gerät in den ESC/I-2-Modus (FS X).
+//
+// Antwortet das Gerät nicht mit ACK, steckt es meist noch in einer alten
+// Sitzung, die nicht sauber beendet wurde. Dann räumt Lock auf (resync)
+// und versucht es noch einmal.
 func (s *Scanner) Lock() error {
 	if s.locked {
 		return nil
 	}
+	// Im Normalfall kostet das keine Wartezeit: Die erste Antwort ist
+	// das ACK.
+	err := s.enter(2 * time.Second)
+	if err == nil || errors.Is(err, ErrBusy) {
+		return err
+	}
+	s.trace("!", []byte("neu aufsetzen: "+err.Error()))
+	s.resync()
+	return s.enter(5 * time.Second)
+}
+
+// enter schickt FS X und wartet auf die Bestätigung.
+func (s *Scanner) enter(timeout time.Duration) error {
 	if err := s.write([]byte{0x1C, 'X'}); err != nil {
 		return err
 	}
-	b, err := s.readFull(1, 5*time.Second)
+	b, err := s.readFull(1, timeout)
 	if err != nil {
 		return fmt.Errorf("esci2: keine Antwort auf FS X: %w", err)
 	}
@@ -127,6 +148,64 @@ func (s *Scanner) Lock() error {
 		return ErrBusy
 	}
 	return fmt.Errorf("esci2: unerwartete Antwort 0x%02x auf FS X", b[0])
+}
+
+// drain liest weg, was das Gerät noch senden wollte.
+func (s *Scanner) drain() int {
+	buf := make([]byte, 4096)
+	total := 0
+	for total < 1<<20 {
+		n, err := s.t.Read(buf, 150*time.Millisecond)
+		if n > 0 {
+			s.trace("~", buf[:n])
+		}
+		total += n
+		if err != nil || n == 0 {
+			break
+		}
+	}
+	return total
+}
+
+// resync bringt ein Gerät, das noch im ESC/I-2-Modus steckt, in den
+// Grundzustand zurück.
+//
+// Im ESC/I-2-Modus liest das Gerät Köpfe von 12 Byte. Liegt dort ein
+// angefangener Kopf (zum Beispiel die 2 Byte eines FS X), verschiebt sich
+// alles, was folgt. resync füllt deshalb byteweise auf, bis das Gerät
+// antwortet. Dann stimmt die Grenze wieder und FIN beendet die Sitzung.
+func (s *Scanner) resync() {
+	s.drain()
+	for i := 0; i < headerLen; i++ {
+		if s.t.Write([]byte{' '}) != nil {
+			return
+		}
+		if s.drain() > 0 {
+			break
+		}
+	}
+	// FIN wiederholen, solange das Gerät beschäftigt ist.
+	deadline := time.Now().Add(s.BusyTimeout)
+	for {
+		if s.write(buildHeader("FIN ", 0)) != nil {
+			return
+		}
+		head, err := s.readFull(replyLen, 2*time.Second)
+		if err != nil {
+			s.drain()
+			return
+		}
+		s.trace("<", head)
+		busy := false
+		for _, t := range parseTokens(head[headerLen:]) {
+			busy = busy || (t.Name == "nrd" && t.Is("BUSY"))
+		}
+		if !busy || !time.Now().Before(deadline) {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	s.drain()
 }
 
 // Unlock beendet den ESC/I-2-Modus (FIN). Danach kann das Gerät wieder
@@ -155,7 +234,21 @@ func (r *Reply) find(tokens []Token, name string) (Token, bool) {
 	return Token{}, false
 }
 
+// command führt einen Befehl aus. Meldet das Gerät „beschäftigt“,
+// wiederholt es ihn bis zu BusyTimeout lang. Bilddaten (IMG) sind davon
+// ausgenommen, dort entscheidet die Scan-Schleife.
 func (s *Scanner) command(cmd string, payload []byte, timeout time.Duration) (*Reply, error) {
+	deadline := time.Now().Add(s.BusyTimeout)
+	for {
+		rep, err := s.once(cmd, payload, timeout)
+		if !errors.Is(err, ErrBusy) || cmd == "IMG " || !time.Now().Before(deadline) {
+			return rep, err
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+func (s *Scanner) once(cmd string, payload []byte, timeout time.Duration) (*Reply, error) {
 	if err := s.write(buildHeader(cmd, len(payload))); err != nil {
 		return nil, err
 	}
