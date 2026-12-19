@@ -26,14 +26,39 @@ func openDevice(cfg app.DeviceConfig) (esci2.Transport, error) {
 	return usbscan.Open(cfg.VendorID, cfg.ProductID)
 }
 
-// openPath öffnet eine Datei, einen Ordner oder eine Adresse mit dem
+// openPath öffnet einen Ordner im Explorer oder ein PDF mit dem
 // Standardprogramm. reveal zeigt die Datei stattdessen im Explorer.
+// Alles andere lehnt es ab: Die Shell würde sonst auch Programme,
+// Verknüpfungen oder Adressen starten.
 func openPath(path string, reveal bool) error {
+	if !filepath.IsAbs(path) || strings.HasPrefix(path, `\\`) {
+		return fmt.Errorf("%s ist kein lokaler Pfad", path)
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if st.IsDir() {
+		return exec.Command("explorer.exe", path).Start()
+	}
+	if !strings.EqualFold(filepath.Ext(path), ".pdf") {
+		return fmt.Errorf("%s ist kein PDF", path)
+	}
 	if reveal {
 		return exec.Command("explorer.exe", "/select,"+path).Start()
 	}
 	verb, _ := windows.UTF16PtrFromString("open")
 	file, _ := windows.UTF16PtrFromString(path)
+	return windows.ShellExecute(0, verb, file, nil, nil, windows.SW_SHOWNORMAL)
+}
+
+// openURL öffnet die eigene Oberfläche im Standardbrowser.
+func openURL(url string) error {
+	if !strings.HasPrefix(url, "http://127.0.0.1:") {
+		return fmt.Errorf("fremde Adresse %s", url)
+	}
+	verb, _ := windows.UTF16PtrFromString("open")
+	file, _ := windows.UTF16PtrFromString(url)
 	return windows.ShellExecute(0, verb, file, nil, nil, windows.SW_SHOWNORMAL)
 }
 

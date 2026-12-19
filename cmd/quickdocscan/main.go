@@ -154,7 +154,11 @@ func runDaemon(o options) error {
 		}
 	}
 
-	srv := &http.Server{Handler: a.Handler(web.Files, openPath)}
+	token, err := app.LoadToken(dirs)
+	if err != nil {
+		return fmt.Errorf("Zugriffstoken: %w", err)
+	}
+	srv := &http.Server{Handler: a.Handler(web.Files, openPath, token), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Printf("HTTP-Server: %v", err)
@@ -180,12 +184,13 @@ func rotate(path string) {
 
 func alive(addr string) bool {
 	c := http.Client{Timeout: 400 * time.Millisecond}
-	res, err := c.Get("http://" + addr + "/api/state")
+	res, err := c.Get("http://" + addr + "/api/ping")
 	if err != nil {
 		return false
 	}
-	res.Body.Close()
-	return res.StatusCode == http.StatusOK
+	defer res.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(res.Body, 64))
+	return res.StatusCode == http.StatusOK && string(body) == "quickdocscan"
 }
 
 func runUI(o options) error {
@@ -209,11 +214,17 @@ func runUI(o options) error {
 			time.Sleep(100 * time.Millisecond)
 		}
 	}
-	url := "http://" + cfg.Listen + "/"
+	// Der Dienst legt das Token beim Start an. Das Fenster übergibt es
+	// einmal und bekommt dafür ein Cookie.
+	token, err := app.LoadToken(dirs)
+	if err != nil {
+		return fmt.Errorf("Zugriffstoken: %w", err)
+	}
+	url := "http://" + cfg.Listen + "/?t=" + token
 	err = window.Open(url, filepath.Join(dirs.Data, "webview"))
 	if err != nil {
 		// Ohne WebView2 tut es der Standardbrowser.
-		return openPath(url, false)
+		return openURL(url)
 	}
 	return nil
 }

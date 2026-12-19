@@ -538,15 +538,15 @@ func (a *App) process(docID, pageID string) {
 		os.WriteFile(a.store.ThumbFile(docID, pageID), res.Thumb, 0o644)
 	}
 	var words []pdf.Word
-	ocrOK := false
 	if a.ocr != nil {
 		words, err = a.ocr.Recognize(file, pg.Rotate)
 		if err != nil {
 			a.log.Printf("Texterkennung %s/%s: %v", docID, pageID, err)
-		} else {
-			ocrOK = true
-			a.store.SaveWords(docID, pageID, words)
+			words = nil
 		}
+		// Auch ein leeres Ergebnis ablegen: Nach dem Drehen passen die
+		// alten Wortpositionen nicht mehr.
+		a.store.SaveWords(docID, pageID, words)
 	}
 	letters := 0
 	for _, w := range words {
@@ -556,7 +556,6 @@ func (a *App) process(docID, pageID string) {
 	// Texterkennung nichts findet. Ohne Texterkennung entscheidet die
 	// Tinte allein.
 	blank := res.Thumb != nil && res.Ink < cfg.Pages.BlankInkPercent && letters < 3
-	_ = ocrOK
 	a.store.Update(docID, func(d *Doc) error {
 		p := d.page(pageID)
 		if p == nil {

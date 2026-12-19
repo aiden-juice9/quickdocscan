@@ -104,6 +104,32 @@ func TestScanDuplexStack(t *testing.T) {
 	}
 }
 
+// Die Rückseite ist kleiner und deshalb vor der Vorderseite fertig
+// übertragen. Geliefert wird trotzdem erst die Vorderseite.
+func TestBackFinishesBeforeFront(t *testing.T) {
+	d := sim.New()
+	big := testJPEG(t, 400, 600, 90)
+	small := testJPEG(t, 16, 16, 250)
+	d.ChunkSize = len(small) + 10
+	if len(big) < 3*d.ChunkSize {
+		t.Fatalf("Testbild zu klein: %d Byte", len(big))
+	}
+	d.Load(sim.Sheet{Front: big, Back: small}, sim.Sheet{Front: big, Back: small})
+	s, info, caps := open(t, d)
+	var order []bool
+	if _, err := s.Scan(context.Background(), a4, info, caps, func(p esci2.Page) {
+		order = append(order, p.Back)
+		if want := map[bool][]byte{false: big, true: small}[p.Back]; !bytes.Equal(p.JPEG, want) {
+			t.Errorf("Seite %d: falsche Bilddaten", len(order))
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(order) != 4 || order[0] || !order[1] || order[2] || !order[3] {
+		t.Fatalf("Reihenfolge (true = Rückseite): %v", order)
+	}
+}
+
 func TestScanSimplex(t *testing.T) {
 	d := sim.New()
 	d.Load(sim.Sheet{Front: testJPEG(t, 32, 32, 0)}, sim.Sheet{Front: testJPEG(t, 32, 32, 9)})

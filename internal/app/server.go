@@ -1,12 +1,16 @@
 package app
 
 import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io/fs"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -21,7 +25,8 @@ type stateJSON struct {
 
 // Handler liefert die Oberfläche und die Schnittstelle. opener öffnet
 // eine Datei oder einen Ordner mit dem Standardprogramm.
-func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error) http.Handler {
+// token ist das Geheimnis, ohne das keine Anfrage beantwortet wird.
+func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, token string) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(web))
 
@@ -126,6 +131,9 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error) ht
 	})
 	post("/api/open-target", func(r *http.Request, _ map[string]any) error {
 		dir := a.Config().TargetDir
+		if err := CheckTargetDir(dir); err != nil {
+			return err
+		}
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
@@ -185,7 +193,7 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error) ht
 		return a.SimPress(button)
 	})
 
-	return guard(mux)
+	return guard(mux, token)
 }
 
 // safe lässt nur Zeichen zu, die in den eigenen Kennungen vorkommen.
@@ -199,11 +207,20 @@ func safe(id string) string {
 	return id
 }
 
-// guard schützt die Schnittstelle vor fremden Webseiten: Der Host muss
-// die eigene Adresse sein (kein DNS-Rebinding), und ändernde Anfragen
-// brauchen einen Kopf, den ein Browser nur mit Erlaubnis der Seite
-// mitschickt.
-func guard(next http.Handler) http.Handler {
+const cookieName = "quickdocscan"
+
+// guard schützt die Schnittstelle dreifach:
+//   - Der Host muss die eigene Adresse sein (kein DNS-Rebinding).
+//   - Jede Anfrage braucht das Token. Es liegt in einer Datei im
+//     Benutzerprofil, andere Benutzer des Rechners kommen nicht heran.
+//     Das Fenster übergibt es einmal in der Adresse und bekommt dafür
+//     ein Cookie.
+//   - Ändernde Anfragen brauchen zusätzlich einen Kopf, den ein Browser
+//     fremden Webseiten nicht erlaubt.
+func guard(next http.Handler, token string) http.Handler {
+	ok := func(given string) bool {
+		return token != "" && subtle.ConstantTimeCompare([]byte(given), []byte(token)) == 1
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.Host)
 		if err != nil {
@@ -213,13 +230,59 @@ func guard(next http.Handler) http.Handler {
 			http.Error(w, "fremder Host", http.StatusForbidden)
 			return
 		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+
+		// Lebenszeichen ohne Inhalt, damit das Programm prüfen kann, ob
+		// der Dienst läuft.
+		if r.Method == http.MethodGet && r.URL.Path == "/api/ping" {
+			w.Write([]byte("quickdocscan"))
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/" && ok(r.URL.Query().Get("t")) {
+			http.SetCookie(w, &http.Cookie{
+				Name: cookieName, Value: token, Path: "/",
+				HttpOnly: true, SameSite: http.SameSiteStrictMode,
+			})
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		authed := false
+		if c, err := r.Cookie(cookieName); err == nil {
+			authed = ok(c.Value)
+		}
+		if !authed {
+			authed = ok(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		}
+		if !authed {
+			http.Error(w, "Kein Zugriff. Bitte das Fenster über das Programm Quick Document Scan öffnen.", http.StatusUnauthorized)
+			return
+		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("X-Quickdocscan") != "1" {
 			http.Error(w, "Kopf X-Quickdocscan fehlt", http.StatusForbidden)
 			return
 		}
-		w.Header().Set("X-Content-Type-Options", "nosniff")
 		next.ServeHTTP(w, r)
 	})
+}
+
+// LoadToken liest das Zugriffstoken oder legt beim ersten Start eins an.
+func LoadToken(dirs Dirs) (string, error) {
+	path := filepath.Join(dirs.Data, "token")
+	if b, err := os.ReadFile(path); err == nil {
+		if t := strings.TrimSpace(string(b)); len(t) >= 32 {
+			return t, nil
+		}
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	t := hex.EncodeToString(raw)
+	if err := os.MkdirAll(dirs.Data, 0o700); err != nil {
+		return "", err
+	}
+	return t, os.WriteFile(path, []byte(t), 0o600)
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

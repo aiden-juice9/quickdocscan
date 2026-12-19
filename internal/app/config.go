@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 )
@@ -137,8 +138,27 @@ func (c Config) Validate() error {
 		return fmt.Errorf("Einstellungen: color muss color oder gray sein, nicht %q", c.Scan.Color)
 	case c.Scan.BackRotate%90 != 0:
 		return fmt.Errorf("Einstellungen: back_rotate muss 0, 90, 180 oder 270 sein")
-	case c.TargetDir == "":
+	}
+	return CheckTargetDir(c.TargetDir)
+}
+
+// CheckTargetDir lässt nur absolute Ordner auf einem lokalen Laufwerk zu.
+// Netzwerkpfade (\\server\freigabe) und Adressen sind ausgeschlossen: Der
+// Pfad geht an den Explorer, und ein fremder Server soll weder Scans
+// bekommen noch eine Anmeldung auslösen.
+func CheckTargetDir(dir string) error {
+	switch {
+	case dir == "":
 		return fmt.Errorf("Einstellungen: target_dir fehlt")
+	case strings.HasPrefix(dir, `\\`) || strings.HasPrefix(dir, "//"):
+		return fmt.Errorf("Einstellungen: Netzwerkpfade sind als Zielordner nicht erlaubt")
+	case strings.Contains(dir, "://"):
+		return fmt.Errorf("Einstellungen: Der Zielordner muss ein Ordner sein, keine Adresse")
+	case !filepath.IsAbs(dir):
+		return fmt.Errorf("Einstellungen: Der Zielordner muss ein vollständiger Pfad sein, zum Beispiel D:\\Scans")
+	}
+	if st, err := os.Stat(dir); err == nil && !st.IsDir() {
+		return fmt.Errorf("Einstellungen: %s ist eine Datei, kein Ordner", dir)
 	}
 	return nil
 }

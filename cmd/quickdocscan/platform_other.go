@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 
 	"quickdocscan/internal/app"
 	"quickdocscan/internal/esci2"
@@ -16,7 +18,24 @@ var errLinux = errors.New("unter Linux noch nicht eingebaut")
 func openDevice(cfg app.DeviceConfig) (esci2.Transport, error) { return nil, errLinux }
 
 func openPath(path string, reveal bool) error {
+	if !filepath.IsAbs(path) {
+		return errors.New(path + " ist kein lokaler Pfad")
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !st.IsDir() && !strings.EqualFold(filepath.Ext(path), ".pdf") {
+		return errors.New(path + " ist kein PDF")
+	}
 	return exec.Command("xdg-open", path).Start()
+}
+
+func openURL(url string) error {
+	if !strings.HasPrefix(url, "http://127.0.0.1:") {
+		return errors.New("fremde Adresse " + url)
+	}
+	return exec.Command("xdg-open", url).Start()
 }
 
 func spawn(args ...string) error {

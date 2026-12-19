@@ -384,6 +384,38 @@ func (s *Scanner) Scan(ctx context.Context, p Params, info Info, caps Caps, onPa
 	ended := 0
 	last := false
 
+	// Beim beidseitigen Scan laufen beide Seiten eines Blatts gleichzeitig
+	// ein. Welche zuerst fertig ist, hängt von der Datenmenge ab. Nach
+	// außen gilt immer: erst die Vorderseite, dann die Rückseite.
+	frontDone := false
+	var heldBack *Page
+	deliver := func(pg Page) {
+		if !p.Duplex {
+			if len(pg.JPEG) > 0 {
+				onPage(pg)
+			}
+			return
+		}
+		if pg.Back && !frontDone {
+			heldBack = &pg
+			return
+		}
+		if len(pg.JPEG) > 0 {
+			onPage(pg)
+		}
+		if !pg.Back {
+			frontDone = true
+			if heldBack == nil {
+				return
+			}
+			if len(heldBack.JPEG) > 0 {
+				onPage(*heldBack)
+			}
+		}
+		// Blatt vollständig.
+		frontDone, heldBack = false, nil
+	}
+
 	for {
 		if ctx.Err() != nil {
 			return Cancelled, s.Cancel()
@@ -429,9 +461,7 @@ func (s *Scanner) Scan(ctx context.Context, p Params, info Info, caps Caps, onPa
 			bufs[side] = nil
 			started[side] = false
 			ended++
-			if len(pg.JPEG) > 0 {
-				onPage(pg)
-			}
+			deliver(pg)
 		}
 		if devErr != nil {
 			if devErr.IsPaperEmpty() {
