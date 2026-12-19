@@ -593,7 +593,7 @@ func localDir(path string) string {
 	if c := path[0] | 0x20; c < 'a' || c > 'z' {
 		return ""
 	}
-	if strings.Contains(path[2:], `\\\\`) || strings.Contains(path[2:], "//") {
+	if strings.Contains(path[2:], `\\`) || strings.Contains(path[2:], "//") {
 		return ""
 	}
 	if st, err := os.Stat(path); err != nil || !st.IsDir() {
