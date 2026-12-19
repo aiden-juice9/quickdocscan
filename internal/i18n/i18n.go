@@ -33,7 +33,7 @@ const (
 	Source = "en"
 	// LogLang is the language of the log and of command line output. It
 	// does not follow the user's setting.
-	LogLang = "de"
+	LogLang = "en"
 	// Auto is the value of the language setting that selects the display
 	// language of the operating system.
 	Auto = "auto"
