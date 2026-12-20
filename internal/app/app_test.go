@@ -183,8 +183,9 @@ func TestEditing(t *testing.T) {
 	}
 	e.until("PDF with three pages", func() bool {
 		d, _ := e.a.Store().Get(id)
-		_, n := pdfText(t, d.Path)
-		return n == 3
+		// The file cannot be opened while the service replaces it.
+		b, err := os.ReadFile(d.Path)
+		return err == nil && bytes.Count(b, []byte("/Type /Page /Parent")) == 3
 	})
 
 	// Rotating changes the page size in the PDF.
