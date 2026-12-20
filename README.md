@@ -75,8 +75,9 @@ Download `QuickDocumentScan-Setup.exe` from the [latest release](../../releases/
 - adds a Start menu entry, so Windows Search finds it
 - starts the service with Windows
 - adds an entry to "Installed apps", from where it can be removed again
+- asks whether it should take over the scan button, see [Freeing the scanner button](#freeing-the-scanner-button)
 
-The installation is per user and needs no administrator rights. Running a newer installer replaces the old version. Removing the program keeps your settings and your scanned documents.
+The installation is per user and needs no administrator rights, except for taking over the scan button. Running a newer installer replaces the old version. Removing the program keeps your settings and your scanned documents.
 
 The file is not signed. Windows SmartScreen shows a warning on the first start. Choose "More info" and "Run anyway", or build the program yourself.
 
@@ -99,11 +100,22 @@ quickdocscan quit         stop the running service
 quickdocscanc probe       query the device and show button packets
 quickdocscan install      install for the current user
 quickdocscan uninstall    remove it again
+quickdocscan button       show, take or give back the scan button
 ```
 
 ### Freeing the scanner button
 
-As long as Epson's own software listens for the button, it will start as well. Epson Event Manager registers itself as the handler for the scanner's device events. To hand the button over, either uninstall Epson Event Manager and Document Capture Pro, or switch off the event capability of the device in the registry. The installer does not do this for you yet.
+As long as Windows listens for the scan button, it starts the software that is registered for the scanner, and Epson's software starts as well. The installer notices this and asks whether Quick Document Scan should take over the button. If you agree, it switches off the event notification in the settings of the scanner driver. This is the only step that needs administrator rights, and Windows asks for them.
+
+Epson's software stays installed and works when you start it yourself. Removing Quick Document Scan offers to restore the setting.
+
+```text
+quickdocscan button status    show who receives the scan button
+quickdocscan button take      let Quick Document Scan receive it
+quickdocscan button give      give it back
+```
+
+Windows creates a separate device entry for each USB port. If the scanner moves to another port and Epson's software starts again, run `quickdocscan button take` once more.
 
 ## Settings
 

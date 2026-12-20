@@ -6,6 +6,7 @@
 //	quickdocscan quit       stop the running service
 //	quickdocscan install    install: Start menu, autostart, "Installed apps"
 //	quickdocscan uninstall  remove it again
+//	quickdocscan button     show, take or give back the scan button
 //
 // A double click on a program file named …Setup.exe installs it.
 package main
@@ -109,10 +110,12 @@ func main() {
 		err = install(args)
 	case "uninstall":
 		err = uninstall(args)
+	case "button":
+		err = buttonCmd(args)
 	case "version":
 		fmt.Println("quickdocscan", version)
 	default:
-		err = fmt.Errorf("unknown command %q (run, ui, quit, probe, install, uninstall, version)", cmd)
+		err = fmt.Errorf("unknown command %q (run, ui, quit, probe, install, uninstall, button, version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "quickdocscan:", err)

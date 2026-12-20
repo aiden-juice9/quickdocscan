@@ -26,6 +26,9 @@ import (
 //   - Start menu shortcut (indexed by Windows Search)
 //   - autostart entry
 //   - entry in "Installed apps"
+//
+// Taking over the scan button changes a setting of the scanner driver and
+// is the only step that asks for administrator rights.
 const (
 	appName      = "Quick Document Scan"
 	exeName      = "quickdocscan.exe"
@@ -96,11 +99,12 @@ func setup() error {
 }
 
 // install stops a running instance, copies the program file to the
-// install directory, writes the registry entries and the shortcut, and
-// starts the installed program.
+// install directory, writes the registry entries and the shortcut, offers
+// to take over the scan button and starts the installed program.
 func install(args []string) error {
 	fs := flag.NewFlagSet("install", flag.ExitOnError)
 	noStart := fs.Bool("no-start", false, "do not start the program after installing")
+	buttonMode := fs.String("button", "ask", "scan button while Windows still listens for it: ask, take or leave")
 	fs.Parse(args)
 
 	src, err := os.Executable()
@@ -161,14 +165,16 @@ func install(args []string) error {
 
 	fmt.Println("Installed:", dst)
 	fmt.Println("Start menu entry:", shortcutPath())
+	offerButton(*buttonMode)
 	if *noStart {
 		return nil
 	}
 	return start(dst)
 }
 
-// uninstall stops a running instance and removes the registry entries,
-// the shortcut and the program file. Settings, the spool and scanned
+// uninstall stops a running instance, offers to give the scan button
+// back and removes the registry entries, the shortcut and the program
+// file. Settings, the spool and scanned
 // documents stay.
 func uninstall(args []string) error {
 	fs := flag.NewFlagSet("uninstall", flag.ExitOnError)
@@ -187,6 +193,9 @@ func uninstall(args []string) error {
 	dir := installDir()
 	dst := filepath.Join(dir, exeName)
 	stopRunning(dst)
+	if !*quiet {
+		returnButton()
+	}
 
 	if k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE); err == nil {
 		k.DeleteValue(appName)

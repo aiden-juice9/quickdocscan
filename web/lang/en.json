@@ -156,8 +156,16 @@
   "install.ask": "Install {name} for this user account?",
   "install.autostart": "The program will start with Windows and wait for the scan button.",
   "install.failed": "The installation failed:",
+  "install.button.ask": "Let {name} take over the scan button?",
+  "install.button.why": "At the moment Windows passes the button to the software that came with the scanner, so that software starts as well. {name} switches this off in the settings of the scanner driver. Windows asks for administrator rights.",
+  "install.button.undo": "The other software stays installed and works when you start it yourself. Removing {name} offers to restore the setting.",
+  "install.button.failed": "The scan button was not taken over. It still starts the software that came with the scanner.",
+  "install.button.later": "To do it later, run this command: quickdocscan button take",
   "uninstall.ask": "Remove {name}?",
   "uninstall.kept": "Your settings and scanned documents are kept.",
   "uninstall.done": "{name} has been removed.",
+  "uninstall.button.ask": "Give the scan button back to the software that came with the scanner?",
+  "uninstall.button.why": "This restores the setting of the scanner driver. Windows asks for administrator rights.",
+  "button.failed": "The setting of the scanner driver could not be changed:",
   "shortcut.description": "Scan at the press of a button"
 }

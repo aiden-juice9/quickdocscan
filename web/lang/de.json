@@ -156,8 +156,16 @@
   "install.ask": "{name} für dieses Benutzerkonto installieren?",
   "install.autostart": "Das Programm startet künftig mit Windows und wartet auf die Scan-Taste.",
   "install.failed": "Die Installation ist fehlgeschlagen:",
+  "install.button.ask": "Soll {name} die Scan-Taste übernehmen?",
+  "install.button.why": "Im Moment gibt Windows die Taste an die mitgelieferte Scanner-Software weiter, die dann ebenfalls startet. {name} schaltet das in den Einstellungen des Scannertreibers ab. Windows fragt dafür nach Administratorrechten.",
+  "install.button.undo": "Die andere Software bleibt installiert und lässt sich von Hand starten. Beim Entfernen von {name} lässt sich die Einstellung zurücksetzen.",
+  "install.button.failed": "Die Scan-Taste wurde nicht übernommen. Sie startet weiterhin die mitgelieferte Scanner-Software.",
+  "install.button.later": "Später geht es mit diesem Befehl: quickdocscan button take",
   "uninstall.ask": "{name} entfernen?",
   "uninstall.kept": "Einstellungen und gescannte Dokumente bleiben erhalten.",
   "uninstall.done": "{name} ist entfernt.",
+  "uninstall.button.ask": "Die Scan-Taste an die mitgelieferte Scanner-Software zurückgeben?",
+  "uninstall.button.why": "Das setzt die Einstellung des Scannertreibers zurück. Windows fragt dafür nach Administratorrechten.",
+  "button.failed": "Die Einstellung des Scannertreibers ließ sich nicht ändern:",
   "shortcut.description": "Scannen mit einem Tastendruck"
 }
