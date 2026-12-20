@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"quickdocscan/internal/app"
+	"quickdocscan/internal/button"
 	"quickdocscan/internal/i18n"
 )
 
@@ -288,8 +289,17 @@ func writeShortcut(link, target, dir, description string) error {
 }
 
 // start launches exe without arguments, detached from this process. The
-// window it opens starts the service.
+// window it opens starts the service. From a process with administrator
+// rights the Windows shell starts the program, with the rights of the
+// logged-in user.
 func start(exe string) error {
+	if button.Elevated() {
+		shell := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), exe)
+		if err := shell.Start(); err != nil {
+			return err
+		}
+		return shell.Process.Release()
+	}
 	cmd := exec.Command(exe)
 	cmd.Dir = filepath.Dir(exe)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
