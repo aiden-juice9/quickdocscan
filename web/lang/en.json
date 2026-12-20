@@ -31,6 +31,9 @@
   "status.unreachable": "Service not reachable",
   "status.uiError": "Error in the interface: {message}",
 
+  "shared.text": "Windows also passes the scan button to the software that came with the scanner.",
+  "shared.take": "Take over the button",
+  "shared.failed": "The scan button was not taken over.",
   "sim.title": "Simulator",
   "sim.empty": "Feeder empty",
   "sim.sheets.one": "{n} sheet in the feeder",

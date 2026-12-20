@@ -55,6 +55,13 @@ func install(args []string) error   { return errLinux }
 func uninstall(args []string) error { return errLinux }
 func buttonCmd(args []string) error { return errLinux }
 
+// buttonControl says that this system lets the program take over the
+// scan button.
+const buttonControl = false
+
+func windowsListens(vid, pid uint16) bool { return false }
+func takeButton(vid, pid uint16) error    { return errLinux }
+
 // A setup file exists only for Windows.
 func isSetup() bool { return false }
 func setup() error  { return errLinux }

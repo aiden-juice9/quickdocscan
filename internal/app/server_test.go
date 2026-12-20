@@ -242,3 +242,58 @@ func TestDocumentErrorFollowsLanguage(t *testing.T) {
 		t.Errorf("ErrMsg stays after the error is cleared")
 	}
 }
+
+func TestSharedButton(t *testing.T) {
+	e := start(t, false) // language "de"
+	const token = "0123456789abcdef0123456789abcdef"
+	h := e.a.Handler(web.Files, func(string, bool) error { return nil }, token)
+	post := func(target string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "http://127.0.0.1:47410"+target, strings.NewReader("{}"))
+		r.AddCookie(&http.Cookie{Name: cookieName, Value: token})
+		r.Header.Set("X-Quickdocscan", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+
+	// Without the hooks the state stays clear and taking over fails.
+	if w := post("/api/button/check"); w.Code != http.StatusOK || e.a.Device().Shared {
+		t.Fatalf("check without a hook: status %d, shared %v", w.Code, e.a.Device().Shared)
+	}
+	if w := post("/api/button/take"); w.Code != http.StatusConflict {
+		t.Fatalf("take without a hook: status %d", w.Code)
+	}
+
+	shared, fail := true, false
+	e.a.ButtonShared = func() bool { return shared }
+	e.a.TakeButton = func() error {
+		if fail {
+			return os.ErrPermission
+		}
+		shared = false
+		return nil
+	}
+	post("/api/button/check")
+	if !e.a.Device().Shared {
+		t.Fatal("the state does not report the shared button")
+	}
+
+	// A failed attempt answers in the language of the interface and
+	// leaves the state as it is.
+	fail = true
+	w := post("/api/button/take")
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "nicht übernommen") {
+		t.Fatalf("failed take: status %d, body %s", w.Code, w.Body)
+	}
+	if !e.a.Device().Shared {
+		t.Fatal("the state is clear after a failed attempt")
+	}
+
+	fail = false
+	if w := post("/api/button/take"); w.Code != http.StatusOK {
+		t.Fatalf("take: status %d, body %s", w.Code, w.Body)
+	}
+	if e.a.Device().Shared {
+		t.Fatal("the state still reports the shared button")
+	}
+}

@@ -181,6 +181,7 @@ function renderDevice() {
   $("btn-start").disabled = d.state !== "idle";
   $("btn-stop").disabled = d.state !== "scanning";
 
+  $("shared").hidden = !d.shared;
   $("sim").hidden = !d.simulated;
   if (d.simulated) {
     $("sim-sheets").textContent = d.simSheets === 0 ? t("sim.empty") : tn("sim.sheets", d.simSheets);
@@ -594,6 +595,24 @@ $("drawer-close").onclick = () => setDrawer(false);
 for (const id of ["cfg-target", "cfg-dpi", "cfg-color", "cfg-append", "cfg-duplex", "cfg-rotate", "cfg-blank", "cfg-separator", "cfg-window", "cfg-language"]) {
   $(id).addEventListener("change", saveConfig);
 }
+// Taking over the scan button. In the own window the window process asks
+// for administrator rights and reports the result through __buttonTaken.
+// In a browser the service does it.
+$("shared-take").onclick = async () => {
+  const btn = $("shared-take");
+  btn.disabled = true;
+  if (typeof window.winAction === "function") {
+    window.winAction("take-button");
+    return;
+  }
+  await post("/api/button/take");
+  btn.disabled = false;
+};
+window.__buttonTaken = (ok) => {
+  $("shared-take").disabled = false;
+  if (!ok) toast(t("shared.failed"), "error");
+  post("/api/button/check");
+};
 $("sim-load").onclick = () => post("/api/sim/load");
 $("sim-start").onclick = () => post("/api/sim/press", { button: "start" });
 $("sim-stop").onclick = () => post("/api/sim/press", { button: "stop" });

@@ -35,6 +35,7 @@ type DeviceState struct {
 	SimSheets  int    `json:"simSheets"`
 	LastPacket string `json:"lastPacket"` // last button packet in hex
 	Buttons    bool   `json:"buttons"`    // the buttons on the device are reported
+	Shared     bool   `json:"shared"`     // the system passes the scan button to other software as well
 
 	// Append mode: the next scan appends to AppendDoc. AppendUntil is the
 	// deadline. The zero value means: open until the user finishes the
@@ -73,6 +74,13 @@ type App struct {
 	Quit func()
 	// TracePackets writes every protocol message to the log.
 	TracePackets bool
+	// ButtonShared reports whether the operating system passes the scan
+	// button to other software as well. The service asks every twenty
+	// seconds when it is set.
+	ButtonShared func() bool
+	// TakeButton makes the service the only receiver of the scan button.
+	// The API offers this when it is set.
+	TakeButton func() error
 
 	mu      sync.Mutex
 	cfg     Config
@@ -168,6 +176,28 @@ func (a *App) Device() DeviceState {
 	return d
 }
 
+// CheckButton asks ButtonShared and stores the answer in the device
+// state. A change goes to the log and to the listeners.
+func (a *App) CheckButton() {
+	if a.ButtonShared == nil {
+		return
+	}
+	shared := a.ButtonShared()
+	a.mu.Lock()
+	changed := a.dev.Shared != shared
+	a.dev.Shared = shared
+	a.mu.Unlock()
+	if !changed {
+		return
+	}
+	if shared {
+		a.log.Printf("the system passes the scan button to other software as well")
+	} else {
+		a.log.Printf("the scan button goes to this program only")
+	}
+	a.hub.Notify()
+}
+
 func (a *App) Notice() Notice {
 	a.mu.Lock()
 	n := a.notice
@@ -199,6 +229,20 @@ func (a *App) notify(level string, m i18n.Msg) {
 
 // Run keeps the connection to the scanner until ctx ends.
 func (a *App) Run(ctx context.Context) {
+	if a.ButtonShared != nil {
+		go func() {
+			t := time.NewTicker(20 * time.Second)
+			defer t.Stop()
+			for {
+				a.CheckButton()
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+			}
+		}()
+	}
 	go func() {
 		t := time.NewTicker(6 * time.Hour)
 		defer t.Stop()

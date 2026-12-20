@@ -168,6 +168,16 @@ func runDaemon(o options) error {
 	}
 
 	a, err := app.New(dirs, cfg, logger, open, simulator)
+	if err == nil && buttonControl && !o.sim {
+		a.ButtonShared = func() bool {
+			dev := a.Config().Device
+			return windowsListens(dev.VendorID, dev.ProductID)
+		}
+		a.TakeButton = func() error {
+			dev := a.Config().Device
+			return takeButton(dev.VendorID, dev.ProductID)
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -388,6 +398,9 @@ func runUI(o options) error {
 		Background: windowBackground,
 		Alive:      func() (bool, bool) { return check(cfg.Listen, token) },
 		Texts:      windowTexts,
+		TakeButton: func() bool {
+			return buttonControl && takeButton(cfg.Device.VendorID, cfg.Device.ProductID) == nil
+		},
 	})
 	if err != nil && !o.hidden {
 		// Without WebView2 the default browser opens the page.

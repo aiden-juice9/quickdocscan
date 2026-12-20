@@ -13,6 +13,7 @@ type Options struct {
 	Background uint32
 	Alive      func() (answered, genuine bool)
 	Texts      func() Texts
+	TakeButton func() bool
 }
 
 // Texts are the texts the window shows outside the page.

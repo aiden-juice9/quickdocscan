@@ -212,13 +212,15 @@ body {
 
 /* ---------- Simulator bar ---------- */
 
-.sim {
-  grid-column: 2; grid-row: 2;
+.bars { grid-column: 2; grid-row: 2; min-width: 0; }
+.sim, .shared {
   display: flex; align-items: center; gap: 8px;
   padding: 6px 12px 6px 16px;
   border-bottom: 1px solid var(--line);
   color: var(--muted); font-size: 12.5px;
 }
+.shared { color: var(--warn); }
+.shared .btn { flex: none; }
 .sim strong { color: var(--blue-hi); font-weight: 600; margin-right: 6px; }
 #sim-sheets { font-variant-numeric: tabular-nums; }
 /* Colour mark of the device button. */

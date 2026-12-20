@@ -27,6 +27,14 @@ func deviceIDs() (uint16, uint16) {
 	return dev.VendorID, dev.ProductID
 }
 
+// buttonControl says that this system lets the program take over the
+// scan button.
+const buttonControl = true
+
+// takeButton lets the program receive the scan button. Without
+// administrator rights it starts the step elevated and waits for it.
+func takeButton(vid, pid uint16) error { return changeButton("take", vid, pid, false) }
+
 // windowsListens reports whether Windows listens for the buttons of at
 // least one installed instance of the scanner.
 func windowsListens(vid, pid uint16) bool {

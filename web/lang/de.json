@@ -31,6 +31,9 @@
   "status.unreachable": "Dienst nicht erreichbar",
   "status.uiError": "Fehler in der Oberfläche: {message}",
 
+  "shared.text": "Windows gibt die Scan-Taste auch an die mitgelieferte Scanner-Software weiter.",
+  "shared.take": "Taste übernehmen",
+  "shared.failed": "Die Scan-Taste wurde nicht übernommen.",
   "sim.title": "Simulator",
   "sim.empty": "Einzug leer",
   "sim.sheets.one": "{n} Blatt im Einzug",

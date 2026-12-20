@@ -115,7 +115,7 @@ quickdocscan button take      let Quick Document Scan receive it
 quickdocscan button give      give it back
 ```
 
-Windows creates a separate device entry for each USB port. If the scanner moves to another port and Epson's software starts again, run `quickdocscan button take` once more.
+Windows creates a separate device entry for each USB port, and a driver update can switch the notification back on. Quick Document Scan checks this while it runs. When Windows listens again, the window shows a bar with the button "Take over the button".
 
 ## Settings
 

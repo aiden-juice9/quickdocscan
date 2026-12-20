@@ -51,6 +51,10 @@ type Options struct {
 	// Texts returns the texts the window shows outside the page. It is
 	// called each time such a text is needed.
 	Texts func() Texts
+	// TakeButton lets the program take over the scan button and reports
+	// whether that worked. The page starts it with the command
+	// "take-button".
+	TakeButton func() bool
 }
 
 // Texts are the texts outside the page: the notice shown without a
@@ -126,6 +130,7 @@ const (
 	wmApp           = 0x8000
 	wmOnline        = wmApp + 1 // wparam 1: the service answers, 0: it does not
 	wmPickFolder    = wmApp + 2 // show the folder dialog
+	wmButtonDone    = wmApp + 3 // wparam 1: the scan button was taken over, 0: it was not
 
 	wsOverlappedWindow = 0x00CF0000
 
@@ -191,18 +196,19 @@ type message struct {
 
 // State of the one window. Everything runs on the window thread.
 var (
-	browser    *edge.Chromium
-	hwnd       uintptr
-	keepLoaded bool
-	msgShow    uint32
-	msgQuit    uint32
-	pageURL    string
-	pickStart  string // folder in which the folder dialog starts
-	online     = true
-	background uint32
-	textsFn    func() Texts
-	lastDown   time.Time
-	lastPos    point
+	browser      *edge.Chromium
+	hwnd         uintptr
+	keepLoaded   bool
+	msgShow      uint32
+	msgQuit      uint32
+	pageURL      string
+	pickStart    string // folder in which the folder dialog starts
+	online       = true
+	background   uint32
+	textsFn      func() Texts
+	takeButtonFn func() bool
+	lastDown     time.Time
+	lastPos      point
 )
 
 func utf16(s string) *uint16 { p, _ := windows.UTF16PtrFromString(s); return p }
@@ -273,6 +279,7 @@ func Open(url, dataDir string, o Options) error {
 
 	runtime.LockOSThread()
 	keepLoaded, pageURL, background, textsFn = o.KeepLoaded, url, o.Background, o.Texts
+	takeButtonFn = o.TakeButton
 	procSetDpiAwareness.Call(^uintptr(3)) // PER_MONITOR_AWARE_V2
 
 	instance, _, _ := procGetModuleHandle.Call(0)
@@ -434,6 +441,11 @@ func wndProc(h, msg, wparam, lparam uintptr) uintptr {
 		return 0
 	case wmOnline:
 		setOnline(wparam != 0)
+		return 0
+	case wmButtonDone:
+		if browser != nil {
+			browser.Eval("window.__buttonTaken&&window.__buttonTaken(" + boolJS(wparam != 0) + ")")
+		}
 		return 0
 	case wmPickFolder:
 		t := texts()
@@ -602,6 +614,20 @@ func onMessage(msg string) {
 		return
 	}
 	switch name {
+	case "take-button":
+		// Only the page of the service may start the step. It runs
+		// beside the message loop, and the page learns the result
+		// through __buttonTaken.
+		if !online || takeButtonFn == nil {
+			return
+		}
+		go func() {
+			var done uintptr
+			if takeButtonFn() {
+				done = 1
+			}
+			procPostMessage.Call(hwnd, wmButtonDone, done, 0)
+		}()
 	case "min":
 		procShowWindow.Call(hwnd, swMinimize)
 	case "max":

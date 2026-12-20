@@ -124,6 +124,19 @@ func (a *App) Handler(web fs.FS, opener func(path string, reveal bool) error, to
 	post("/api/scan/start", func(r *http.Request, _ map[string]any) error { return a.RequestScan() })
 	post("/api/scan/stop", func(r *http.Request, _ map[string]any) error { a.StopScan(); return nil })
 	post("/api/append/finish", func(r *http.Request, _ map[string]any) error { a.FinishAppend(); return nil })
+	post("/api/button/check", func(r *http.Request, _ map[string]any) error { a.CheckButton(); return nil })
+	post("/api/button/take", func(r *http.Request, _ map[string]any) error {
+		if a.TakeButton == nil {
+			return i18n.E("shared.failed")
+		}
+		err := a.TakeButton()
+		a.CheckButton()
+		if err != nil {
+			a.log.Printf("taking over the scan button: %v", err)
+			return i18n.E("shared.failed")
+		}
+		return nil
+	})
 	post("/api/quit", func(r *http.Request, _ map[string]any) error {
 		if a.Quit == nil {
 			return fmt.Errorf("quitting is not possible here")
