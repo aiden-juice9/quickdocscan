@@ -40,6 +40,7 @@ Measured on the real device (one double-sided A4 sheet, 300 dpi, colour): both p
 
 - **Green button starts, red button stops**, the moment you press them.
 - **No restart between stacks.** Put in the next stack and press the button again.
+- **The button stays yours.** The installer offers to take the scan button away from the software that came with the scanner. If Windows hands it back later, the window says so and fixes it with one click.
 - **Searchable PDFs.** Text recognition uses the OCR engine that is built into Windows. Nothing leaves your machine.
 - **Blank pages are dropped.** Empty back sides are detected and sorted out. You can bring any of them back with one click.
 - **Document separation that works.** Split a stack at any page in the preview, or let a separator sheet do it.
@@ -88,7 +89,10 @@ The file is not signed. Windows SmartScreen shows a warning on the first start. 
 ```bash
 bash build.sh            # bin/quickdocscan.exe and bin/quickdocscanc.exe
 bash build.sh release    # also dist/QuickDocumentScan-Setup.exe and the portable archive
+go test ./...            # all tests, no scanner needed
 ```
+
+The version comes from `git describe`. `VERSION=v1.2.3 bash build.sh release` sets it by hand.
 
 `quickdocscan.exe` has no console window. `quickdocscanc.exe` is the same program with a console, for diagnostics. The installer is the same program again: started under a name that contains "setup", it installs itself.
 
@@ -101,6 +105,20 @@ quickdocscanc probe       query the device and show button packets
 quickdocscan install      install for the current user
 quickdocscan uninstall    remove it again
 quickdocscan button       show, take or give back the scan button
+quickdocscan version      print the version
+```
+
+Options:
+
+```text
+run, ui     -data <folder>    keep settings and spool in this folder
+            -sim              use the simulated scanner
+            -trace            write every protocol message to the log
+            -no-window        do not open a window when a scan starts
+install     -button ask|take|leave    the scan button while Windows still listens (default: ask)
+            -no-start         do not start the program after installing
+uninstall   -quiet            no questions and no message; the scan button stays as it is
+button give -all              include device entries that this program did not change
 ```
 
 ### Freeing the scanner button
@@ -115,36 +133,61 @@ quickdocscan button take      let Quick Document Scan receive it
 quickdocscan button give      give it back
 ```
 
-Windows creates a separate device entry for each USB port, and a driver update can switch the notification back on. Quick Document Scan checks this while it runs. When Windows listens again, the window shows a bar with the button "Take over the button".
+Windows creates a separate device entry for each USB port, and a driver update can switch the notification back on. Quick Document Scan checks this every twenty seconds while it runs. When Windows listens again, the window shows a bar with the button "Take over the button".
+
+What changes on your system:
+
+- The value `Capabilities` in the driver key of the scanner, below `HKLM\SYSTEM\CurrentControlSet\Control\Class\{6BDD1FC6-810F-11D0-BEC7-08002BE2092F}`. Bit 0 says that the device reports events. Taking over the button clears it, for every entry of the scanner.
+- The previous value is recorded below `HKLM\SOFTWARE\QuickDocumentScan\Button`. Giving the button back restores it and removes the record.
+- The service "Windows Image Acquisition" (`stisvc`) is restarted, so that the change applies.
+
+Nothing is uninstalled and no file of the driver is touched.
 
 ## Settings
 
-Most settings are in the window. All of them are in `%APPDATA%\quickdocscan\config.toml`:
+Most settings are in the window. All of them are in `%APPDATA%\quickdocscan\config.toml`. These are the defaults:
 
 ```toml
-target_dir = 'D:\Scans'
+target_dir = 'C:\Users\you\Documents\Scans'
 name_pattern = "img{DD}{MM}{YYYY}_{NNNN}"
 listen = "127.0.0.1:47410"
-language = "auto"    # or a language code such as "en" or "de"
+language = "auto"            # or a language code such as "en" or "de"
 show_window_on_scan = true
-keep_window_loaded = true
+keep_window_loaded = true    # load the window hidden at start, so that it opens at once
 tray_icon = true
-keep_days = 14
+keep_days = 14               # days a document stays in the preview
 
 [scan]
 dpi = 300
-color = "color"
+color = "color"              # or "gray"
 duplex = true
 jpeg_quality = 90
+page_width_mm = 210.0
+page_height_mm = 297.0
+deskew = true                # the scanner straightens skewed pages
+back_rotate = 0              # extra rotation of back sides, in steps of 90 degrees
 
 [pages]
 drop_blank = true
-auto_rotate = true     # turn each page so that its text reads upright
-separator_sheet = false
-append_seconds = 0   # keep a document open for more pages: seconds, or -1 until finished
+blank_ink_percent = 0.15     # a page with less ink than this and no text counts as blank
+auto_rotate = true           # turn each page so that its text reads upright
+separator_sheet = true       # a blank sheet in the stack starts a new document
+append_seconds = 0           # keep a document open for more pages: seconds, or -1 until finished
+
+[ocr]
+enabled = true
+language = "de-DE"           # a language of the Windows text recognition
+
+[device]
+vendor_id = 1208             # 0x04B8
+product_id = 357             # 0x0165
+start_packets = ["0101"]     # button packets, as hex prefixes
+stop_packets = ["0200"]
 ```
 
-The log and the page spool are in `%LOCALAPPDATA%\quickdocscan`.
+If the language under `[ocr]` is not installed in Windows, the text recognition uses a language of your user profile.
+
+The log and the page spool are in `%LOCALAPPDATA%\quickdocscan`. A scanned PDF goes to the target folder; the spool only holds the pages for the preview.
 
 ## Languages
 

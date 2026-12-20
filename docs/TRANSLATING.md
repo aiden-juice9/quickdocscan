@@ -65,7 +65,7 @@ The test reads every file in `web/lang` and reports:
 - placeholders that differ from the English text,
 - an empty `language.name`.
 
-The same test runs for every pull request.
+The maintainer runs the same test before a pull request is merged.
 
 ## Try it in the program
 
